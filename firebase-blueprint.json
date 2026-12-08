@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "LauncherProfile": {
+      "title": "LauncherProfile",
+      "description": "Per-user neuromorphic launcher preferences, vertical dock configuration, and daily Anki review streak metrics.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this launcher profile."
+        },
+        "dockPosition": {
+          "type": "string",
+          "enum": ["LEFT", "RIGHT"],
+          "description": "Side of the screen where the vertical home dock is aligned."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["SAGE_DARK", "WARM_STONE", "OLED_ECO"],
+          "description": "Eye-friendly neuromorphic color palette and battery efficiency theme mode."
+        },
+        "batteryEcoMode": {
+          "type": "boolean",
+          "description": "High-performance battery saving mode that minimizes background animations and shadow passes."
+        },
+        "dockPackages": {
+          "type": "array",
+          "description": "Ordered list of up to 8 pinned app package names or shortcut IDs in the vertical home dock."
+        },
+        "dailyGoal": {
+          "type": "integer",
+          "description": "Target number of Anki flashcards to review per day."
+        },
+        "reviewedToday": {
+          "type": "integer",
+          "description": "Number of flashcards reviewed on lastReviewDate."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Consecutive days of Anki flashcard review directly from the launcher."
+        },
+        "lastReviewDate": {
+          "type": "string",
+          "description": "ISO date string (YYYY-MM-DD) of the most recent flashcard review."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (clients submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated (clients submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "dockPosition",
+        "themeMode",
+        "batteryEcoMode",
+        "dockPackages",
+        "dailyGoal",
+        "reviewedToday",
+        "streakDays",
+        "lastReviewDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnkiFlashcard": {
+      "title": "AnkiFlashcard",
+      "description": "Spaced-repetition Anki flashcard with SM-2 scheduling state integrated into the launcher's right-sided review page.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID owning this flashcard."
+        },
+        "deckName": {
+          "type": "string",
+          "description": "Name of the Anki deck this flashcard belongs to."
+        },
+        "front": {
+          "type": "string",
+          "description": "Prompt or question displayed on the front of the neuromorphic flashcard."
+        },
+        "back": {
+          "type": "string",
+          "description": "Answer or explanation displayed on the back of the flashcard."
+        },
+        "hint": {
+          "type": "string",
+          "description": "Optional mnemonic or context hint."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 short study tags associated with the card."
+        },
+        "intervalDays": {
+          "type": "integer",
+          "description": "Current SM-2 review interval in days."
+        },
+        "easeFactorPermille": {
+          "type": "integer",
+          "description": "SM-2 ease factor multiplied by 1000 (e.g. 2500 = 2.50x)."
+        },
+        "repetitions": {
+          "type": "integer",
+          "description": "Consecutive successful review repetitions."
+        },
+        "lapses": {
+          "type": "integer",
+          "description": "Number of times the card was forgotten (rated AGAIN)."
+        },
+        "dueEpochMillis": {
+          "type": "integer",
+          "description": "Epoch timestamp in milliseconds when the card is next due."
+        },
+        "cardState": {
+          "type": "string",
+          "enum": ["NEW", "LEARNING", "REVIEW", "RELEARNING"],
+          "description": "Current learning stage of the card."
+        },
+        "lastRating": {
+          "type": "string",
+          "enum": ["NONE", "AGAIN", "HARD", "GOOD", "EASY"],
+          "description": "Most recent spaced-repetition rating given by the user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when card was created (clients submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when card was last updated (clients submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "deckName",
+        "front",
+        "back",
+        "hint",
+        "tags",
+        "intervalDays",
+        "easeFactorPermille",
+        "repetitions",
+        "lapses",
+        "dueEpochMillis",
+        "cardState",
+        "lastRating",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LauncherProfile"
+      },
+      "description": "Stores per-user launcher preferences, vertical dock side, eye-friendly theme, and Anki streak stats."
+    },
+    "/users/{userId}/flashcards/{cardId}": {
+      "schema": {
+        "$ref": "#/entities/AnkiFlashcard"
+      },
+      "description": "Stores user-owned Anki flashcards with SM-2 spaced repetition state."
+    }
+  }
+}

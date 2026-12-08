@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">NeuAnki Home</string>
+    <string name="auth_title">NeuAnki Home</string>
+    <string name="auth_subtitle">Minimalist neuromorphic launcher with integrated Anki spaced-repetition review and a reversible vertical dock.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="dock_switch_left">Dock Left</string>
+    <string name="dock_switch_right">Dock Right</string>
+    <string name="page_home">Home</string>
+    <string name="page_anki">Anki Deck</string>
+    <string name="page_apps">App Drawer</string>
+    <string name="anki_flip_prompt">Tap card to reveal answer</string>
+    <string name="rating_again">Again</string>
+    <string name="rating_hard">Hard</string>
+    <string name="rating_good">Good</string>
+    <string name="rating_easy">Easy</string>
+    <string name="add_flashcard">New Card</string>
+    <string name="battery_eco_active">Eco Render Active</string>
+    <string name="search_apps_hint">Search installed apps…</string>
+</resources>

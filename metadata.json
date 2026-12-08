@@ -1,0 +1,6 @@
+{
+  "name": "NeuAnki Home",
+  "description": "Minimalist neuromorphic launcher with a reversible vertical dock, vertically aligned pages, and an integrated Anki spaced-repetition flashcard deck page.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

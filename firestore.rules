@@ -1,0 +1,152 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLauncherProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dockPosition is string &&
+             (data.dockPosition == 'LEFT' || data.dockPosition == 'RIGHT') &&
+             data.themeMode is string &&
+             (data.themeMode == 'SAGE_DARK' || data.themeMode == 'WARM_STONE' || data.themeMode == 'OLED_ECO') &&
+             data.batteryEcoMode is bool &&
+             data.dockPackages is list &&
+             data.dockPackages.size() <= 8 &&
+             (data.dockPackages.size() == 0 || (data.dockPackages[0] is string && data.dockPackages[0].size() <= 120)) &&
+             data.dailyGoal is int && data.dailyGoal >= 1 && data.dailyGoal <= 500 &&
+             data.reviewedToday is int && data.reviewedToday >= 0 && data.reviewedToday <= 10000 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.lastReviewDate is string && data.lastReviewDate.size() <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAnkiFlashcard(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deckName is string && data.deckName.size() >= 1 && data.deckName.size() <= 60 &&
+             data.front is string && data.front.size() >= 1 && data.front.size() <= 500 &&
+             data.back is string && data.back.size() >= 1 && data.back.size() <= 1500 &&
+             data.hint is string && data.hint.size() <= 300 &&
+             data.tags is list &&
+             data.tags.size() <= 5 &&
+             (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40)) &&
+             data.intervalDays is int && data.intervalDays >= 0 && data.intervalDays <= 36500 &&
+             data.easeFactorPermille is int && data.easeFactorPermille >= 1300 && data.easeFactorPermille <= 5000 &&
+             data.repetitions is int && data.repetitions >= 0 && data.repetitions <= 10000 &&
+             data.lapses is int && data.lapses >= 0 && data.lapses <= 10000 &&
+             data.dueEpochMillis is int && data.dueEpochMillis >= 0 && data.dueEpochMillis <= 9999999999999 &&
+             data.cardState is string &&
+             (data.cardState == 'NEW' || data.cardState == 'LEARNING' || data.cardState == 'REVIEW' || data.cardState == 'RELEARNING') &&
+             data.lastRating is string &&
+             (data.lastRating == 'NONE' || data.lastRating == 'AGAIN' || data.lastRating == 'HARD' || data.lastRating == 'GOOD' || data.lastRating == 'EASY') &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'dockPosition', 'themeMode', 'batteryEcoMode',
+                         'dockPackages', 'dailyGoal', 'reviewedToday', 'streakDays',
+                         'lastReviewDate', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'dockPosition', 'themeMode', 'batteryEcoMode',
+                         'dockPackages', 'dailyGoal', 'reviewedToday', 'streakDays',
+                         'lastReviewDate', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLauncherProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidLauncherProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Update dock & theme settings
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dockPosition', 'themeMode', 'batteryEcoMode', 'dockPackages', 'dailyGoal', 'updatedAt'
+                         ]) ||
+                         // Action 2: Record Anki review progress & streak
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'reviewedToday', 'streakDays', 'lastReviewDate', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /flashcards/{cardId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(cardId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(cardId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'deckName', 'front', 'back', 'hint', 'tags',
+                           'intervalDays', 'easeFactorPermille', 'repetitions',
+                           'lapses', 'dueEpochMillis', 'cardState', 'lastRating',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'deckName', 'front', 'back', 'hint', 'tags',
+                           'intervalDays', 'easeFactorPermille', 'repetitions',
+                           'lapses', 'dueEpochMillis', 'cardState', 'lastRating',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAnkiFlashcard(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(cardId) &&
+                         isValidAnkiFlashcard(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action 1: Spaced-repetition SM-2 review grading
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'intervalDays', 'easeFactorPermille', 'repetitions',
+                             'lapses', 'dueEpochMillis', 'cardState', 'lastRating', 'updatedAt'
+                           ]) ||
+                           // Action 2: Edit flashcard content or deck
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'deckName', 'front', 'back', 'hint', 'tags', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(cardId);
+      }
+    }
+  }
+}
