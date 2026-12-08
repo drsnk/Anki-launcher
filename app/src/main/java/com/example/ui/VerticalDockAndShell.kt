@@ -90,9 +90,10 @@ import com.example.data.DeviceLauncherHelper
 import com.example.data.DockSide
 import com.example.data.LaunchableApp
 import com.example.data.LauncherProfile
-import com.example.data.SystemBarNotificationItem
-import com.example.data.SystemNotificationHub
+import com.example.data.SystemBarTileCategory
+import com.example.data.SystemStatusBarHelper
 import com.example.data.SystemStatusBarTelemetry
+import com.example.data.SystemStatusBarTile
 import com.example.data.UiState
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalBatteryEcoMode
@@ -121,8 +122,6 @@ fun LauncherRootShell(
     val studyAheadMode by viewModel.studyAheadMode.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
     val pomodoroState by viewModel.pomodoroState.collectAsStateWithLifecycle()
-    val osNotifications by SystemNotificationHub.activeOsNotifications.collectAsStateWithLifecycle()
-    val isListenerEnabled by SystemNotificationHub.isListenerEnabled.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data ?: LauncherProfile()
     val flashcards = (flashcardsState as? UiState.Success)?.data ?: emptyList()
@@ -136,17 +135,19 @@ fun LauncherRootShell(
         mutableStateOf(DeviceLauncherHelper.readBatteryTelemetry(context))
     }
     var statusBarTelemetry by remember {
-        mutableStateOf(SystemNotificationHub.readSystemStatusBarTelemetry(context))
+        mutableStateOf(SystemStatusBarHelper.readStatusBarTelemetry(context, batteryTelemetry))
+    }
+    val systemBarTiles = remember(statusBarTelemetry) {
+        SystemStatusBarHelper.buildSystemBarTiles(statusBarTelemetry)
     }
 
     LaunchedEffect(Unit) {
-        SystemNotificationHub.refreshPermissionState(context)
         batteryTelemetry = DeviceLauncherHelper.readBatteryTelemetry(context)
-        statusBarTelemetry = SystemNotificationHub.readSystemStatusBarTelemetry(context)
+        statusBarTelemetry = SystemStatusBarHelper.readStatusBarTelemetry(context, batteryTelemetry)
         while (true) {
             delay(15_000L)
-            statusBarTelemetry = SystemNotificationHub.readSystemStatusBarTelemetry(context)
-            SystemNotificationHub.refreshFromService()
+            batteryTelemetry = DeviceLauncherHelper.readBatteryTelemetry(context)
+            statusBarTelemetry = SystemStatusBarHelper.readStatusBarTelemetry(context, batteryTelemetry)
         }
     }
 
@@ -172,7 +173,7 @@ fun LauncherRootShell(
     var showCardEditorModal by remember { mutableStateOf(false) }
     var showPomodoroPopover by remember { mutableStateOf(false) }
     var showNotificationPopover by remember { mutableStateOf(false) }
-    var selectedNotificationKey by remember { mutableStateOf<String?>(null) }
+    var selectedTileId by remember { mutableStateOf<String?>(null) }
     var editingCard by remember { mutableStateOf<AnkiFlashcard?>(null) }
 
     val nowMillis = System.currentTimeMillis()
@@ -219,32 +220,20 @@ fun LauncherRootShell(
                         pageProgress = continuousPageProgress,
                         dueCardsCount = dueCardsCount,
                         pomodoroState = pomodoroState,
-                        isListenerEnabled = isListenerEnabled,
                         statusBarTelemetry = statusBarTelemetry,
-                        osNotifications = osNotifications,
+                        systemBarTiles = systemBarTiles,
                         pinnedApps = resolvePinnedApps(allApps, profile.dockPackages),
                         onSelectPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
                         onOpenPomodoroPopover = { showPomodoroPopover = !showPomodoroPopover },
                         onTogglePomodoroPlayPause = { viewModel.togglePomodoroRunning() },
-                        onOpenNotificationPopover = { notifKey ->
-                            selectedNotificationKey = notifKey
+                        onOpenStatusBarPopover = { tileId ->
+                            selectedTileId = tileId
                             showNotificationPopover = true
                         },
-                        onTriggerNotificationIntent = { item ->
-                            SystemNotificationHub.triggerNotificationIntent(context, item) { notice ->
+                        onQuickLaunchSystemTile = { category ->
+                            SystemStatusBarHelper.launchSystemBarAction(context, category) { notice ->
                                 viewModel.showBannerMessage(notice)
                             }
-                        },
-                        onClearAllOsNotifications = {
-                            SystemNotificationHub.clearAllClearableOsNotifications()
-                        },
-                        onRequestListenerAccess = {
-                            SystemNotificationHub.openNotificationListenerSettings(context) { notice ->
-                                viewModel.showBannerMessage(notice)
-                            }
-                        },
-                        onExpandSystemShade = {
-                            showNotificationPopover = true
                         },
                         onQuickFlipAnkiCard = { viewModel.flipCard() },
                         onQuickAddAnkiCard = {
@@ -340,32 +329,20 @@ fun LauncherRootShell(
                         pageProgress = continuousPageProgress,
                         dueCardsCount = dueCardsCount,
                         pomodoroState = pomodoroState,
-                        isListenerEnabled = isListenerEnabled,
                         statusBarTelemetry = statusBarTelemetry,
-                        osNotifications = osNotifications,
+                        systemBarTiles = systemBarTiles,
                         pinnedApps = resolvePinnedApps(allApps, profile.dockPackages),
                         onSelectPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
                         onOpenPomodoroPopover = { showPomodoroPopover = !showPomodoroPopover },
                         onTogglePomodoroPlayPause = { viewModel.togglePomodoroRunning() },
-                        onOpenNotificationPopover = { notifKey ->
-                            selectedNotificationKey = notifKey
+                        onOpenStatusBarPopover = { tileId ->
+                            selectedTileId = tileId
                             showNotificationPopover = true
                         },
-                        onTriggerNotificationIntent = { item ->
-                            SystemNotificationHub.triggerNotificationIntent(context, item) { notice ->
+                        onQuickLaunchSystemTile = { category ->
+                            SystemStatusBarHelper.launchSystemBarAction(context, category) { notice ->
                                 viewModel.showBannerMessage(notice)
                             }
-                        },
-                        onClearAllOsNotifications = {
-                            SystemNotificationHub.clearAllClearableOsNotifications()
-                        },
-                        onRequestListenerAccess = {
-                            SystemNotificationHub.openNotificationListenerSettings(context) { notice ->
-                                viewModel.showBannerMessage(notice)
-                            }
-                        },
-                        onExpandSystemShade = {
-                            showNotificationPopover = true
                         },
                         onQuickFlipAnkiCard = { viewModel.flipCard() },
                         onQuickAddAnkiCard = {
@@ -382,30 +359,17 @@ fun LauncherRootShell(
                 }
             }
 
-            // Floating Neuromorphic System Notification Bar Drawer Popover anchored beside the top-half notification dock
+            // Floating Neuromorphic System Status & Notification Bar Popover anchored beside the top-half notification dock
             if (showNotificationPopover) {
                 NotificationDockPopover(
-                    isListenerEnabled = isListenerEnabled,
                     statusBarTelemetry = statusBarTelemetry,
-                    osNotifications = osNotifications,
-                    selectedNotificationKey = selectedNotificationKey,
+                    systemBarTiles = systemBarTiles,
+                    selectedTileId = selectedTileId,
                     dockSide = dockSide,
                     onDismiss = { showNotificationPopover = false },
-                    onTriggerNotificationIntent = { item ->
+                    onLaunchSystemTile = { category ->
                         showNotificationPopover = false
-                        SystemNotificationHub.triggerNotificationIntent(context, item) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onDismissItem = { key -> SystemNotificationHub.dismissOsNotification(key) },
-                    onClearAll = { SystemNotificationHub.clearAllClearableOsNotifications() },
-                    onRequestListenerAccess = {
-                        SystemNotificationHub.openNotificationListenerSettings(context) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onExpandSystemShade = {
-                        SystemNotificationHub.openNotificationListenerSettings(context) { notice ->
+                        SystemStatusBarHelper.launchSystemBarAction(context, category) { notice ->
                             viewModel.showBannerMessage(notice)
                         }
                     }
@@ -502,7 +466,7 @@ private fun resolvePinnedApps(
 /**
  * Full-height dock edge column:
  * - Top Half (50%): VerticalNotificationDockSection (replaces the Android system notification/status bar;
- *   shows only external OS notifications and system status indicators, with zero launcher app notifications)
+ *   shows external OS status bar tiles and notification history triggers, with zero launcher app notifications)
  * - Bottom Half (50%): VerticalReversibleDock (condensed one-thumb navigation, Pomodoro & app dock)
  */
 @Composable
@@ -512,18 +476,14 @@ private fun VerticalDockColumn(
     pageProgress: Float,
     dueCardsCount: Int,
     pomodoroState: PomodoroState,
-    isListenerEnabled: Boolean,
     statusBarTelemetry: SystemStatusBarTelemetry,
-    osNotifications: List<SystemBarNotificationItem>,
+    systemBarTiles: List<SystemStatusBarTile>,
     pinnedApps: List<LaunchableApp>,
     onSelectPage: (Int) -> Unit,
     onOpenPomodoroPopover: () -> Unit,
     onTogglePomodoroPlayPause: () -> Unit,
-    onOpenNotificationPopover: (String?) -> Unit,
-    onTriggerNotificationIntent: (SystemBarNotificationItem) -> Unit,
-    onClearAllOsNotifications: () -> Unit,
-    onRequestListenerAccess: () -> Unit,
-    onExpandSystemShade: () -> Unit,
+    onOpenStatusBarPopover: (String?) -> Unit,
+    onQuickLaunchSystemTile: (SystemBarTileCategory) -> Unit,
     onQuickFlipAnkiCard: () -> Unit,
     onQuickAddAnkiCard: () -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
@@ -545,14 +505,10 @@ private fun VerticalDockColumn(
                     .fillMaxWidth()
                     .weight(1f),
                 condensedThumbDock = true,
-                isListenerEnabled = isListenerEnabled,
                 statusBarTelemetry = statusBarTelemetry,
-                osNotifications = osNotifications,
-                onOpenNotificationPopover = onOpenNotificationPopover,
-                onTriggerNotificationIntent = onTriggerNotificationIntent,
-                onClearAllOsNotifications = onClearAllOsNotifications,
-                onRequestListenerAccess = onRequestListenerAccess,
-                onExpandSystemShade = onExpandSystemShade
+                systemBarTiles = systemBarTiles,
+                onOpenStatusBarPopover = onOpenStatusBarPopover,
+                onQuickLaunchSystemTile = onQuickLaunchSystemTile
             )
         }
 

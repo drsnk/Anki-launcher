@@ -13,7 +13,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.NeuAnkiRepository
-import com.example.data.SystemNotificationHub
 import com.example.ui.LauncherRootShell
 import com.example.ui.LauncherViewModel
 import com.example.ui.theme.NeuAnkiTheme
@@ -23,7 +22,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemNotificationStatusBar()
-        SystemNotificationHub.refreshPermissionState(this)
         setContent {
             NeuAnkiTheme {
                 AppContent()
@@ -34,7 +32,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemNotificationStatusBar()
-        SystemNotificationHub.refreshPermissionState(this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

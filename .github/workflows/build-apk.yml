@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-debug-apk:
-    name: Assemble Debug APK
+  build-apk:
+    name: Assemble Release & Debug APKs
     runs-on: ubuntu-latest
 
     steps:
@@ -31,7 +31,7 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.0.0"
 
-      - name: Sanitize resources, provision .env, and provision debug.keystore
+      - name: Sanitize resources, provision .env, and provision signing keystores
         run: |
           # 1. Prevent duplicate launcher icon resource merge errors if .png icons exist
           if compgen -G "app/src/main/res/mipmap-*/ic_launcher.png" > /dev/null; then
@@ -60,8 +60,22 @@ jobs:
                 -keyalg RSA \
                 -keysize 2048 \
                 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+                -dname "CN=NeuAnki Home,OU=Mobile,O=NeuAnki,L=Local,ST=Local,C=US"
             fi
+          fi
+
+          # 4. Provision non-debug release keystore (my-upload-key.jks) so release APK is signed
+          #    without android:debuggable="true" or generic "CN=Android Debug" certificate
+          if [ ! -f my-upload-key.jks ]; then
+            keytool -genkeypair -v \
+              -keystore my-upload-key.jks \
+              -storepass neuankirelease2026 \
+              -alias upload \
+              -keypass neuankirelease2026 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=NeuAnki Home,OU=Release,O=NeuAnki,L=Local,ST=Local,C=US"
           fi
 
       - name: Set up Gradle 9.3.1
@@ -69,8 +83,19 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Build Signed Release & Debug APKs
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: neuankirelease2026
+          KEY_PASSWORD: neuankirelease2026
+        run: gradle :app:assembleRelease :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Signed Release APK Artifact (Recommended for Phone Install)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neu-anki-home-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

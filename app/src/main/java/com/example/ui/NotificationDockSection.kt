@@ -1,8 +1,5 @@
 package com.example.ui
 
-import android.annotation.SuppressLint
-import android.app.Notification
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -20,28 +17,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.SignalCellular4Bar
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,15 +44,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.DockSide
-import com.example.data.SystemBarNotificationItem
-import com.example.data.SystemNetworkType
+import com.example.data.SystemBarTileCategory
 import com.example.data.SystemRingerState
 import com.example.data.SystemStatusBarTelemetry
+import com.example.data.SystemStatusBarTile
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalBatteryEcoMode
 import com.example.ui.theme.LocalNeuPalette
@@ -71,22 +60,19 @@ import com.example.ui.theme.neuPressed
 import com.example.ui.theme.neuRaised
 
 /**
- * Top-Half Vertical System Notification Bar Replacement styled identically to the neuromorphic dock.
- * Replaces the Android top status/notification bar and strictly excludes any notifications from the launcher app itself.
+ * Top-Half Vertical System Notification & Status Bar Replacement styled identically to the neuromorphic dock.
+ * Uses 100% zero-permission Android system intents and inline Settings Panels so Google Play Protect
+ * passes the APK cleanly, and never emits notifications from the launcher app itself.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VerticalNotificationDockSection(
     modifier: Modifier = Modifier,
     condensedThumbDock: Boolean,
-    isListenerEnabled: Boolean,
     statusBarTelemetry: SystemStatusBarTelemetry,
-    osNotifications: List<SystemBarNotificationItem>,
-    onOpenNotificationPopover: (selectedKey: String?) -> Unit,
-    onTriggerNotificationIntent: (SystemBarNotificationItem) -> Unit,
-    onClearAllOsNotifications: () -> Unit,
-    onRequestListenerAccess: () -> Unit,
-    onExpandSystemShade: () -> Unit
+    systemBarTiles: List<SystemStatusBarTile>,
+    onOpenStatusBarPopover: (selectedTileId: String?) -> Unit,
+    onQuickLaunchSystemTile: (SystemBarTileCategory) -> Unit
 ) {
     val palette = LocalNeuPalette.current
     val ecoMode = LocalBatteryEcoMode.current
@@ -111,7 +97,7 @@ fun VerticalNotificationDockSection(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 1. TOP HEADER: System Status Bar Replacement Capsule (Wi-Fi/Cell + Ringer + OS Notification Count)
+        // 1. TOP HEADER: System Status Bar Replacement Capsule (Wi-Fi + Ringer + Battery %)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -120,13 +106,9 @@ fun VerticalNotificationDockSection(
                     palette = palette,
                     cornerRadius = if (condensedThumbDock) 14.dp else 16.dp,
                     ecoMode = ecoMode,
-                    accentBorder = if (osNotifications.isNotEmpty()) {
-                        palette.primary.copy(alpha = 0.6f)
-                    } else {
-                        null
-                    }
+                    accentBorder = palette.primary.copy(alpha = 0.55f)
                 )
-                .clickable { onOpenNotificationPopover(null) }
+                .clickable { onOpenStatusBarPopover(null) }
                 .testTag("notification_dock_header_button"),
             contentAlignment = Alignment.Center
         ) {
@@ -139,49 +121,30 @@ fun VerticalNotificationDockSection(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = networkIcon(statusBarTelemetry.networkType),
-                        contentDescription = "System network state",
-                        tint = if (statusBarTelemetry.networkType == SystemNetworkType.OFFLINE) {
-                            palette.textMuted
-                        } else {
-                            palette.primary
-                        },
-                        modifier = Modifier.size(if (condensedThumbDock) 12.dp else 13.dp)
+                        imageVector = Icons.Outlined.Wifi,
+                        contentDescription = "System connectivity",
+                        tint = palette.primary,
+                        modifier = Modifier.size(if (condensedThumbDock) 11.dp else 12.dp)
                     )
                     Icon(
                         imageVector = ringerIcon(statusBarTelemetry.ringerState),
                         contentDescription = "System ringer state",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(if (condensedThumbDock) 12.dp else 13.dp)
+                        tint = palette.secondary,
+                        modifier = Modifier.size(if (condensedThumbDock) 11.dp else 12.dp)
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Icon(
-                        imageVector = if (osNotifications.isNotEmpty()) {
-                            Icons.Outlined.NotificationsActive
-                        } else {
-                            Icons.Outlined.NotificationsNone
-                        },
-                        contentDescription = "System notification bar count",
-                        tint = if (osNotifications.isNotEmpty()) palette.secondary else palette.textMuted,
-                        modifier = Modifier.size(if (condensedThumbDock) 11.dp else 12.dp)
-                    )
-                    Text(
-                        text = osNotifications.size.toString(),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (condensedThumbDock) 9.5.sp else 10.5.sp,
-                        color = if (osNotifications.isNotEmpty()) palette.textPrimary else palette.textMuted
-                    )
-                }
+                Text(
+                    text = "${statusBarTelemetry.batteryPercentage}%",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (condensedThumbDock) 9.sp else 10.sp,
+                    color = palette.textPrimary
+                )
             }
         }
 
-        // 2. MIDDLE: Scrollable Vertical Stream of External Android OS App Notifications
+        // 2. MIDDLE: Scrollable Vertical Stream of System Notification Bar & Quick Settings Tiles
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -190,20 +153,23 @@ fun VerticalNotificationDockSection(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (condensedThumbDock) 5.dp else 7.dp)
         ) {
-            if (!isListenerEnabled) {
-                // Prompt tile to link Android Notification Listener access so OS notifications populate here
+            systemBarTiles.forEach { tile ->
+                val accentColor = tileAccentColor(tile.category, palette)
                 Box(
                     modifier = Modifier
                         .size(tileSize)
                         .neuRaised(
                             palette = palette,
                             cornerRadius = tileCorner,
-                            elevation = 3.dp,
+                            elevation = if (condensedThumbDock) 3.dp else 4.dp,
                             ecoMode = ecoMode,
-                            accentBorder = palette.secondary
+                            accentBorder = accentColor.copy(alpha = 0.55f)
                         )
-                        .clickable(onClick = onRequestListenerAccess)
-                        .testTag("notification_dock_link_os_button"),
+                        .combinedClickable(
+                            onClick = { onQuickLaunchSystemTile(tile.category) },
+                            onLongClick = { onOpenStatusBarPopover(tile.id) }
+                        )
+                        .testTag("notification_dock_tile_${tile.id}"),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -211,109 +177,26 @@ fun VerticalNotificationDockSection(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Security,
-                            contentDescription = "Grant Android notification bar access",
-                            tint = palette.secondary,
+                            imageVector = tileIcon(tile.category, statusBarTelemetry),
+                            contentDescription = tile.title,
+                            tint = accentColor,
                             modifier = Modifier.size(iconSize)
                         )
                         Text(
-                            text = "LINK",
+                            text = tile.badgeLabel,
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 8.sp,
-                            color = palette.secondary
+                            fontSize = if (condensedThumbDock) 7.5.sp else 8.5.sp,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
                         )
-                    }
-                }
-            } else if (osNotifications.isEmpty()) {
-                // Zero external OS notifications active
-                Box(
-                    modifier = Modifier
-                        .size(tileSize)
-                        .neuPressed(
-                            palette = palette,
-                            cornerRadius = tileCorner,
-                            ecoMode = ecoMode
-                        )
-                        .clickable { onOpenNotificationPopover(null) }
-                        .testTag("notification_dock_empty_state"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NotificationsNone,
-                            contentDescription = "No system notifications",
-                            tint = palette.textMuted,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "0 OS",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 8.sp,
-                            color = palette.textMuted
-                        )
-                    }
-                }
-            } else {
-                osNotifications.forEach { item ->
-                    val accentColor = osCategoryColor(item.category, palette)
-                    Box(
-                        modifier = Modifier
-                            .size(tileSize)
-                            .neuRaised(
-                                palette = palette,
-                                cornerRadius = tileCorner,
-                                elevation = if (condensedThumbDock) 3.dp else 4.dp,
-                                ecoMode = ecoMode,
-                                accentBorder = accentColor.copy(alpha = 0.65f)
-                            )
-                            .combinedClickable(
-                                onClick = { onOpenNotificationPopover(item.key) },
-                                onLongClick = { onTriggerNotificationIntent(item) }
-                            )
-                            .testTag("notification_dock_tile_${item.packageName}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = osCategoryIcon(item.category),
-                                contentDescription = "${item.appLabel}: ${item.title}",
-                                tint = accentColor,
-                                modifier = Modifier.size(iconSize)
-                            )
-                            Text(
-                                text = item.shortMonogram,
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = if (condensedThumbDock) 8.sp else 9.sp,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip
-                            )
-                        }
-
-                        if (!item.isOngoing) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 3.dp, end = 3.dp)
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor)
-                            )
-                        }
                     }
                 }
             }
         }
 
-        // 3. BOTTOM: System Notification Bar Clear / Shade Pull-Down Pill
+        // 3. BOTTOM: System Notification History & Drawer Expand Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -324,32 +207,15 @@ fun VerticalNotificationDockSection(
                     ecoMode = ecoMode
                 )
                 .clip(RoundedCornerShape(if (condensedThumbDock) 11.dp else 13.dp))
-                .combinedClickable(
-                    onClick = {
-                        if (osNotifications.any { it.isClearable }) {
-                            onClearAllOsNotifications()
-                        } else {
-                            onOpenNotificationPopover(null)
-                        }
-                    },
-                    onLongClick = onExpandSystemShade
-                )
+                .clickable { onOpenStatusBarPopover(null) }
                 .testTag("notification_dock_clear_or_shade_button"),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (osNotifications.any { it.isClearable }) {
-                    Icons.Outlined.DoneAll
-                } else {
-                    Icons.Outlined.KeyboardArrowDown
-                },
-                contentDescription = if (osNotifications.any { it.isClearable }) {
-                    "Clear system notifications"
-                } else {
-                    "Open system notification bar drawer"
-                },
-                tint = if (osNotifications.isNotEmpty()) palette.primary else palette.textSecondary,
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = "Open system status & notification bar drawer",
+                tint = palette.primary,
                 modifier = Modifier.size(if (condensedThumbDock) 15.dp else 17.dp)
             )
         }
@@ -357,22 +223,16 @@ fun VerticalNotificationDockSection(
 }
 
 /**
- * Floating Neuromorphic System Notification Bar Drawer Popover anchored beside the Top-Half Notification Dock.
- * Displays real external Android OS notifications and system status bar indicators.
+ * Floating Neuromorphic System Notification & Status Bar Drawer Popover anchored beside the Top-Half Notification Dock.
  */
 @Composable
 fun NotificationDockPopover(
-    isListenerEnabled: Boolean,
     statusBarTelemetry: SystemStatusBarTelemetry,
-    osNotifications: List<SystemBarNotificationItem>,
-    selectedNotificationKey: String?,
+    systemBarTiles: List<SystemStatusBarTile>,
+    selectedTileId: String?,
     dockSide: DockSide,
     onDismiss: () -> Unit,
-    onTriggerNotificationIntent: (SystemBarNotificationItem) -> Unit,
-    onDismissItem: (String) -> Unit,
-    onClearAll: () -> Unit,
-    onRequestListenerAccess: () -> Unit,
-    onExpandSystemShade: () -> Unit
+    onLaunchSystemTile: (SystemBarTileCategory) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
@@ -409,7 +269,6 @@ fun NotificationDockPopover(
                 .testTag("notification_dock_popover"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // System Status Bar Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -417,295 +276,141 @@ fun NotificationDockPopover(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SYSTEM NOTIFICATION BAR",
+                        text = "SYSTEM STATUS & NOTIFICATION BAR",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.primary
                     )
                     Text(
-                        text = "${statusBarTelemetry.networkType.name} · ${statusBarTelemetry.ringerState.name} · ${osNotifications.size} OS alerts",
+                        text = "${statusBarTelemetry.ringerState.fullLabel} · Battery ${statusBarTelemetry.batteryPercentage}%",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .neuRaised(
-                                palette = palette,
-                                cornerRadius = 10.dp,
-                                elevation = 2.dp,
-                                ecoMode = ecoMode
-                            )
-                            .clickable(onClick = onExpandSystemShade)
-                            .testTag("notification_popover_system_shade_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = "Pull down native Android status bar",
-                            tint = palette.primary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .neuPressed(palette = palette, cornerRadius = 10.dp, ecoMode = ecoMode)
-                            .clickable(onClick = onDismiss)
-                            .testTag("notification_popover_close_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close notification bar popover",
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .neuPressed(palette = palette, cornerRadius = 10.dp, ecoMode = ecoMode)
+                        .clickable(onClick = onDismiss)
+                        .testTag("notification_popover_close_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Close status bar popover",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
 
-            // System Notification Feed
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (!isListenerEnabled) {
-                    Column(
+                systemBarTiles.forEach { tile ->
+                    val isHighlighted = tile.id == selectedTileId
+                    val accentColor = tileAccentColor(tile.category, palette)
+                    val cardModifier = if (isHighlighted) {
+                        Modifier.neuPressed(
+                            palette = palette,
+                            cornerRadius = 16.dp,
+                            ecoMode = ecoMode,
+                            accentBorder = accentColor
+                        )
+                    } else {
+                        Modifier.neuRaised(
+                            palette = palette,
+                            cornerRadius = 16.dp,
+                            elevation = 3.dp,
+                            ecoMode = ecoMode
+                        )
+                    }
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .neuPressed(
-                                palette = palette,
-                                cornerRadius = 16.dp,
-                                ecoMode = ecoMode,
-                                accentBorder = palette.secondary
-                            )
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .then(cardModifier)
+                            .clickable { onLaunchSystemTile(tile.category) }
+                            .padding(12.dp)
+                            .testTag("notification_card_${tile.id}"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Security,
-                            contentDescription = null,
-                            tint = palette.secondary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Text(
-                            text = "Link Android Notification Bar",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = "Grant Notification Access so this top dock section replaces your system notification bar with live external app notifications (excluding launcher notifications).",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .neuRaised(
+                                .size(34.dp)
+                                .neuPressed(
                                     palette = palette,
-                                    cornerRadius = 12.dp,
-                                    elevation = 3.dp,
-                                    ecoMode = ecoMode,
-                                    accentBorder = palette.secondary
-                                )
-                                .clickable(onClick = onRequestListenerAccess)
-                                .padding(vertical = 10.dp)
-                                .testTag("notification_grant_access_btn"),
+                                    cornerRadius = 10.dp,
+                                    ecoMode = ecoMode
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "Grant Notification Access",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.secondary
-                            )
-                        }
-                    }
-                } else if (osNotifications.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .neuPressed(palette = palette, cornerRadius = 16.dp, ecoMode = ecoMode)
-                            .padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NotificationsNone,
-                            contentDescription = null,
-                            tint = palette.textMuted,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Text(
-                            text = "No Active System Notifications",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = "Incoming notifications from your installed Android apps will appear directly in the top half of your dock.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    osNotifications.forEach { item ->
-                        val isHighlighted = item.key == selectedNotificationKey
-                        val accentColor = osCategoryColor(item.category, palette)
-                        val cardModifier = if (isHighlighted) {
-                            Modifier.neuPressed(
-                                palette = palette,
-                                cornerRadius = 16.dp,
-                                ecoMode = ecoMode,
-                                accentBorder = accentColor
-                            )
-                        } else {
-                            Modifier.neuRaised(
-                                palette = palette,
-                                cornerRadius = 16.dp,
-                                elevation = 3.dp,
-                                ecoMode = ecoMode
+                            Icon(
+                                imageVector = tileIcon(tile.category, statusBarTelemetry),
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(cardModifier)
-                                .clickable { onTriggerNotificationIntent(item) }
-                                .padding(12.dp)
-                                .testTag("notification_card_${item.packageName}"),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .neuPressed(
-                                                palette = palette,
-                                                cornerRadius = 8.dp,
-                                                ecoMode = ecoMode
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = osCategoryIcon(item.category),
-                                            contentDescription = null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.appLabel.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = accentColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = palette.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = item.formattedTime,
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 10.sp,
-                                        color = palette.textMuted
-                                    )
-                                    if (item.isClearable) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .clickable { onDismissItem(item.key) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Close,
-                                                contentDescription = "Dismiss OS notification",
-                                                tint = palette.textMuted,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.text,
+                                text = tile.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = tile.subtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
+                                color = palette.textSecondary
                             )
                         }
                     }
                 }
             }
 
-            if (osNotifications.any { it.isClearable }) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .neuPressed(
-                            palette = palette,
-                            cornerRadius = 12.dp,
-                            ecoMode = ecoMode
-                        )
-                        .clickable(onClick = onClearAll)
-                        .padding(vertical = 10.dp)
-                        .testTag("notification_clear_all_btn"),
-                    contentAlignment = Alignment.Center
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .neuRaised(
+                        palette = palette,
+                        cornerRadius = 12.dp,
+                        elevation = 2.dp,
+                        ecoMode = ecoMode,
+                        accentBorder = palette.secondary
+                    )
+                    .clickable {
+                        onLaunchSystemTile(SystemBarTileCategory.NOTIFICATION_HISTORY)
+                    }
+                    .padding(vertical = 10.dp)
+                    .testTag("notification_open_os_history_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = null,
+                        tint = palette.secondary,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
-                        text = "Clear All System Notifications",
+                        text = "Open Android Notification History",
                         style = MaterialTheme.typography.labelLarge,
-                        color = palette.textSecondary
+                        fontWeight = FontWeight.Bold,
+                        color = palette.secondary
                     )
                 }
             }
         }
-    }
-}
-
-private fun networkIcon(type: SystemNetworkType): ImageVector {
-    return when (type) {
-        SystemNetworkType.WIFI -> Icons.Outlined.Wifi
-        SystemNetworkType.CELLULAR -> Icons.Outlined.SignalCellular4Bar
-        SystemNetworkType.OTHER -> Icons.Outlined.Wifi
-        SystemNetworkType.OFFLINE -> Icons.Outlined.WifiOff
     }
 }
 
@@ -717,21 +422,31 @@ private fun ringerIcon(state: SystemRingerState): ImageVector {
     }
 }
 
-private fun osCategoryIcon(category: String?): ImageVector {
+private fun tileIcon(
+    category: SystemBarTileCategory,
+    telemetry: SystemStatusBarTelemetry
+): ImageVector {
     return when (category) {
-        Notification.CATEGORY_MESSAGE, Notification.CATEGORY_SOCIAL -> Icons.Outlined.ChatBubbleOutline
-        Notification.CATEGORY_EMAIL -> Icons.Outlined.Email
-        Notification.CATEGORY_CALL -> Icons.Outlined.Call
-        Notification.CATEGORY_ALARM, Notification.CATEGORY_REMINDER -> Icons.Outlined.Alarm
-        Notification.CATEGORY_EVENT -> Icons.Outlined.Event
-        else -> Icons.Outlined.Notifications
+        SystemBarTileCategory.NOTIFICATION_HISTORY -> Icons.Outlined.History
+        SystemBarTileCategory.INTERNET_PANEL -> Icons.Outlined.Wifi
+        SystemBarTileCategory.SOUND_VOLUME_PANEL -> ringerIcon(telemetry.ringerState)
+        SystemBarTileCategory.DND_MODES -> Icons.Outlined.DoNotDisturbOn
+        SystemBarTileCategory.DISPLAY_BRIGHTNESS -> Icons.Outlined.BrightnessMedium
+        SystemBarTileCategory.BATTERY_SAVER -> if (telemetry.isCharging) {
+            Icons.Outlined.BatteryChargingFull
+        } else {
+            Icons.Outlined.BatteryStd
+        }
     }
 }
 
-private fun osCategoryColor(category: String?, palette: NeuPalette): Color {
+private fun tileAccentColor(category: SystemBarTileCategory, palette: NeuPalette): Color {
     return when (category) {
-        Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM -> palette.againColor
-        Notification.CATEGORY_MESSAGE, Notification.CATEGORY_SOCIAL -> palette.secondary
-        else -> palette.primary
+        SystemBarTileCategory.NOTIFICATION_HISTORY -> palette.secondary
+        SystemBarTileCategory.INTERNET_PANEL -> palette.primary
+        SystemBarTileCategory.SOUND_VOLUME_PANEL -> palette.secondary
+        SystemBarTileCategory.DND_MODES -> palette.primary
+        SystemBarTileCategory.DISPLAY_BRIGHTNESS -> palette.primary
+        SystemBarTileCategory.BATTERY_SAVER -> palette.secondary
     }
 }
