@@ -244,9 +244,7 @@ fun LauncherRootShell(
                             }
                         },
                         onExpandSystemShade = {
-                            expandAndroidNotificationShade(context) {
-                                showNotificationPopover = true
-                            }
+                            showNotificationPopover = true
                         },
                         onQuickFlipAnkiCard = { viewModel.flipCard() },
                         onQuickAddAnkiCard = {
@@ -367,9 +365,7 @@ fun LauncherRootShell(
                             }
                         },
                         onExpandSystemShade = {
-                            expandAndroidNotificationShade(context) {
-                                showNotificationPopover = true
-                            }
+                            showNotificationPopover = true
                         },
                         onQuickFlipAnkiCard = { viewModel.flipCard() },
                         onQuickAddAnkiCard = {
@@ -409,7 +405,7 @@ fun LauncherRootShell(
                         }
                     },
                     onExpandSystemShade = {
-                        expandAndroidNotificationShade(context) { notice ->
+                        SystemNotificationHub.openNotificationListenerSettings(context) { notice ->
                             viewModel.showBannerMessage(notice)
                         }
                     }

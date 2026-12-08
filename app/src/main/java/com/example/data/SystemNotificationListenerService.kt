@@ -212,11 +212,18 @@ object SystemNotificationHub {
             return null
         }
 
+        val isSecret = notification.visibility == Notification.VISIBILITY_SECRET
         val extras = notification.extras
-        val rawTitle = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val rawBigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-        val rawText = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val bodyText = rawBigText.ifEmpty { rawText }
+        val rawTitle = if (isSecret) {
+            ""
+        } else {
+            extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        }
+        val rawText = if (isSecret) {
+            "Private system notification"
+        } else {
+            extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        }
 
         val pm = context.packageManager
         val appLabel = try {
@@ -227,7 +234,7 @@ object SystemNotificationHub {
         }.ifEmpty { "System" }
 
         val title = rawTitle.ifEmpty { appLabel }
-        if (title.isEmpty() && bodyText.isEmpty()) return null
+        if (title.isEmpty() && rawText.isEmpty()) return null
 
         val cleanLetters = appLabel.filter { it.isLetterOrDigit() }.uppercase()
         val shortMonogram = cleanLetters.take(3).ifEmpty { "APP" }
@@ -240,7 +247,7 @@ object SystemNotificationHub {
             appLabel = appLabel,
             shortMonogram = shortMonogram,
             title = title,
-            text = bodyText.ifEmpty { "Active system notification" },
+            text = rawText.ifEmpty { "Active system notification" },
             postTimeMillis = sbn.postTime,
             formattedTime = formattedTime,
             isClearable = sbn.isClearable,

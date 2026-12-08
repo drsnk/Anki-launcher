@@ -735,19 +735,3 @@ private fun osCategoryColor(category: String?, palette: NeuPalette): Color {
         else -> palette.primary
     }
 }
-
-/**
- * Attempts to pull down the native Android OS notification panel using StatusBarManager,
- * falling back to a status notice if restricted on the device.
- */
-@SuppressLint("WrongConstant")
-fun expandAndroidNotificationShade(context: Context, onFallbackNotice: (String) -> Unit) {
-    try {
-        val statusBarService = context.getSystemService("statusbar")
-        val statusBarManager = Class.forName("android.app.StatusBarManager")
-        val expandMethod = statusBarManager.getMethod("expandNotificationsPanel")
-        expandMethod.invoke(statusBarService)
-    } catch (_: Exception) {
-        onFallbackNotice("System notification bar is integrated into the top dock")
-    }
-}
