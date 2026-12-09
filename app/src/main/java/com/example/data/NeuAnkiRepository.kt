@@ -49,7 +49,7 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                     LauncherProfileEntity(
                         id = "local_profile",
                         dockPosition = "RIGHT",
-                        themeMode = "SAGE_DARK",
+                        themeMode = "MONOCHROME",
                         batteryEcoMode = false,
                         dockPackagesCsv = "shortcut.phone,shortcut.browser,shortcut.messages,shortcut.clock,shortcut.settings",
                         dailyGoal = 20L,

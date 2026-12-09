@@ -108,7 +108,7 @@ data class LauncherProfile(
     val id: String = "local_profile",
     val dockPosition: String = "RIGHT",
     val condensedThumbDock: Boolean = true,
-    val themeMode: String = "SAGE_DARK",
+    val themeMode: String = "MONOCHROME",
     val batteryEcoMode: Boolean = false,
     val dockPackages: List<String> = listOf(
         "shortcut.phone",
@@ -267,322 +267,42 @@ data class QuickLaunchAppItem(
     val size: QuickLaunchIconSize = QuickLaunchIconSize.MEDIUM
 )
 
-enum class NavigationControlStyle(
+enum class DockShapeStyle(
     val code: String,
     val label: String,
+    val shortLabel: String,
     val description: String
 ) {
-    CLASSIC_HOME_BUTTON(
-        code = "CLASSIC_HOME",
-        label = "Classic Home Button",
-        description = "Pill-shaped Home button with downward alphabet snap & hold menu"
+    CIRCULAR_PILL(
+        code = "CIRCULAR_PILL",
+        label = "Circular Pill Dock · Circular Buttons",
+        shortLabel = "Circular Pill",
+        description = "Capsule pill-shaped dock housing with circular 1:1 buttons"
     ),
-    TACTILE_SIDE_WHEEL(
-        code = "TACTILE_WHEEL",
-        label = "Tactile Side Wheel",
-        description = "Neumorphic 3D knurled rotary thumbwheel with inertia, clutch A–Z jump & inward menu"
+    RECTANGULAR_SQUARE(
+        code = "RECTANGULAR_SQUARE",
+        label = "Rectangular Dock · Square Buttons",
+        shortLabel = "Rectangular Square",
+        description = "Crisp rectangular dock housing with square buttons"
     );
 
     companion object {
-        fun fromCode(raw: String?): NavigationControlStyle =
+        fun fromCode(raw: String?): DockShapeStyle =
             entries.firstOrNull {
                 it.code.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
-            } ?: TACTILE_SIDE_WHEEL
+            } ?: CIRCULAR_PILL
     }
 }
 
-enum class WheelPersona(
-    val code: String,
-    val label: String,
-    val shortLabel: String,
-    val subtitle: String
-) {
-    HOME(
-        code = "HOME",
-        label = "Home Persona",
-        shortLabel = "Home & Apps",
-        subtitle = "Controls app list, A–Z index & quick launcher when on Home"
-    ),
-    ANKI(
-        code = "ANKI",
-        label = "Anki Studio Persona",
-        shortLabel = "Anki Studio",
-        subtitle = "Controls study cards, decks/subdecks & card actions in Anki"
-    );
-
-    companion object {
-        fun fromCode(raw: String?): WheelPersona =
-            entries.firstOrNull {
-                it.code.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
-            } ?: HOME
-    }
-}
-
-enum class WheelGestureSlot(
-    val code: String,
-    val label: String,
-    val shortLabel: String,
-    val description: String,
-    val isRotaryStep: Boolean
-) {
-    VERTICAL_SCROLL(
-        code = "VERTICAL_SCROLL",
-        label = "Vertical Scroll / Flick",
-        shortLabel = "Scroll / Flick",
-        description = "Smooth Y-axis thumbwheel rotation with momentum inertia",
-        isRotaryStep = true
-    ),
-    CLUTCH_HOLD_DRAG(
-        code = "CLUTCH_HOLD_DRAG",
-        label = "Hold + Vertical Drag (Clutch)",
-        shortLabel = "Hold + Drag (Clutch)",
-        description = "Press and hold 400ms then drag vertically on the wheel",
-        isRotaryStep = true
-    ),
-    SINGLE_TAP(
-        code = "SINGLE_TAP",
-        label = "Single Tap",
-        shortLabel = "Single Tap",
-        description = "Single quick tap on the knurled wheel equator",
-        isRotaryStep = false
-    ),
-    DOUBLE_TAP(
-        code = "DOUBLE_TAP",
-        label = "Double Tap",
-        shortLabel = "Double Tap",
-        description = "Two rapid taps on the knurled wheel",
-        isRotaryStep = false
-    ),
-    LONG_PRESS(
-        code = "LONG_PRESS",
-        label = "Long Press (400ms+)",
-        shortLabel = "Long Press",
-        description = "Hold for 400ms+ and release without dragging",
-        isRotaryStep = false
-    ),
-    INWARD_SWIPE(
-        code = "INWARD_SWIPE",
-        label = "Horizontal Swipe Inward",
-        shortLabel = "Inward Swipe",
-        description = "Swipe horizontally inward from the wheel toward screen center",
-        isRotaryStep = false
-    );
-
-    fun availableActionsFor(persona: WheelPersona): List<WheelAction> {
-        val personaFiltered = WheelAction.entries.filter { action ->
-            action == WheelAction.NONE ||
-                (persona == WheelPersona.HOME && action.supportsHome) ||
-                (persona == WheelPersona.ANKI && action.supportsAnki)
-        }
-        return if (isRotaryStep) {
-            // Put NONE first, then rotary-native actions, then any discrete action
-            val rotaryFirst = personaFiltered.filter { it == WheelAction.NONE || it.isRotaryNative }
-            val remaining = personaFiltered.filterNot { it == WheelAction.NONE || it.isRotaryNative }
-            rotaryFirst + remaining
-        } else {
-            personaFiltered
-        }
-    }
-
-    companion object {
-        fun fromCode(raw: String?): WheelGestureSlot? =
-            entries.firstOrNull {
-                it.code.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
-            }
-    }
-}
-
-enum class WheelAction(
-    val code: String,
+enum class IconPaddingPreset(
     val label: String,
     val shortBadge: String,
-    val description: String,
-    val supportsHome: Boolean,
-    val supportsAnki: Boolean,
-    val isRotaryNative: Boolean = false
+    val dpValue: Int
 ) {
-    NONE(
-        code = "NONE",
-        label = "None (Disabled)",
-        shortBadge = "NONE",
-        description = "Disable this wheel gesture completely",
-        supportsHome = true,
-        supportsAnki = true,
-        isRotaryNative = true
-    ),
-    SCROLL_APPS(
-        code = "SCROLL_APPS",
-        label = "Scroll Installed Apps",
-        shortBadge = "APPS",
-        description = "Step through installed apps in alphabetical order",
-        supportsHome = true,
-        supportsAnki = false,
-        isRotaryNative = true
-    ),
-    JUMP_ALPHABET_AZ(
-        code = "JUMP_ALPHABET_AZ",
-        label = "Jump Alphabetically (A–Z)",
-        shortBadge = "A–Z",
-        description = "Jump across starting alphabet letters A–Z",
-        supportsHome = true,
-        supportsAnki = false,
-        isRotaryNative = true
-    ),
-    LAUNCH_HIGHLIGHTED_APP(
-        code = "LAUNCH_HIGHLIGHTED_APP",
-        label = "Launch Centered App",
-        shortBadge = "OPEN APP",
-        description = "Launch the app currently highlighted on the wheel equator",
-        supportsHome = true,
-        supportsAnki = false
-    ),
-    SCROLL_ANKI_CARDS(
-        code = "SCROLL_ANKI_CARDS",
-        label = "Scroll Study Cards",
-        shortBadge = "CARDS",
-        description = "Scroll forward and backward through flashcards in the active deck",
-        supportsHome = false,
-        supportsAnki = true,
-        isRotaryNative = true
-    ),
-    SCROLL_ANKI_DECKS(
-        code = "SCROLL_ANKI_DECKS",
-        label = "Scroll Decks & Subdecks",
-        shortBadge = "DECKS",
-        description = "Scroll across Anki deck names and subdecks",
-        supportsHome = false,
-        supportsAnki = true,
-        isRotaryNative = true
-    ),
-    FLIP_ANKI_CARD(
-        code = "FLIP_ANKI_CARD",
-        label = "Flip Active Flashcard",
-        shortBadge = "FLIP",
-        description = "Flip between Front prompt and Back answer of the study card",
-        supportsHome = false,
-        supportsAnki = true
-    ),
-    REVEAL_ANKI_HINT(
-        code = "REVEAL_ANKI_HINT",
-        label = "Reveal Card Hint",
-        shortBadge = "HINT",
-        description = "Reveal the hint on the current flashcard",
-        supportsHome = false,
-        supportsAnki = true
-    ),
-    RATE_CARD_GOOD(
-        code = "RATE_CARD_GOOD",
-        label = "Quick Rate Card: Good",
-        shortBadge = "GOOD",
-        description = "Rate the active flashcard as Good (or flip first if unflipped)",
-        supportsHome = false,
-        supportsAnki = true
-    ),
-    RATE_CARD_AGAIN(
-        code = "RATE_CARD_AGAIN",
-        label = "Quick Rate Card: Again",
-        shortBadge = "AGAIN",
-        description = "Rate the active flashcard as Again (or flip first if unflipped)",
-        supportsHome = false,
-        supportsAnki = true
-    ),
-    ADD_ANKI_CARD(
-        code = "ADD_ANKI_CARD",
-        label = "Add New Flashcard (+)",
-        shortBadge = "+CARD",
-        description = "Open the Anki flashcard creation editor",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    OPEN_ANKI_PACKAGE_HUB(
-        code = "OPEN_ANKI_PACKAGE_HUB",
-        label = "Open .apkg / .colpkg Hub",
-        shortBadge = ".APKG",
-        description = "Open the Anki package import & export studio",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    BACK_ACTION(
-        code = "BACK_ACTION",
-        label = "Universal Back / Close",
-        shortBadge = "BACK",
-        description = "Close open drawers/menus or step back to Home",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    GO_HOME(
-        code = "GO_HOME",
-        label = "Return to Home Screen",
-        shortBadge = "HOME",
-        description = "Return to the primary Home screen and reset scroll",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    OPEN_RADIAL_MENU(
-        code = "OPEN_RADIAL_MENU",
-        label = "Open Quick Radial Menu",
-        shortBadge = "RADIAL",
-        description = "Open the quick radial wheel action drawer",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    SWITCH_PERSONA(
-        code = "SWITCH_PERSONA",
-        label = "Switch Home ↔ Anki Persona",
-        shortBadge = "PERSONA",
-        description = "Toggle directly between Home Launcher and Anki Studio",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    OPEN_RECENT_APPS(
-        code = "OPEN_RECENT_APPS",
-        label = "Open Recent Apps Menu",
-        shortBadge = "RECENTS",
-        description = "Open the recent apps & quick options popover",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    OPEN_QUICK_SETTINGS(
-        code = "OPEN_QUICK_SETTINGS",
-        label = "Open Quick Settings Hub",
-        shortBadge = "Q-SET",
-        description = "Open 5G, Torch, Reading Light & system tiles",
-        supportsHome = true,
-        supportsAnki = true
-    ),
-    OPEN_LAUNCHER_SETTINGS(
-        code = "OPEN_LAUNCHER_SETTINGS",
-        label = "Open Launcher Settings",
-        shortBadge = "CONFIG",
-        description = "Open the Launcher Settings sheet",
-        supportsHome = true,
-        supportsAnki = true
-    );
-
-    companion object {
-        fun fromCode(raw: String?): WheelAction? =
-            entries.firstOrNull {
-                it.code.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
-            }
-
-        fun defaultHomeMappings(): Map<WheelGestureSlot, WheelAction> = mapOf(
-            WheelGestureSlot.VERTICAL_SCROLL to SCROLL_APPS,
-            WheelGestureSlot.CLUTCH_HOLD_DRAG to JUMP_ALPHABET_AZ,
-            WheelGestureSlot.SINGLE_TAP to LAUNCH_HIGHLIGHTED_APP,
-            WheelGestureSlot.DOUBLE_TAP to BACK_ACTION,
-            WheelGestureSlot.LONG_PRESS to GO_HOME,
-            WheelGestureSlot.INWARD_SWIPE to OPEN_RADIAL_MENU
-        )
-
-        fun defaultAnkiMappings(): Map<WheelGestureSlot, WheelAction> = mapOf(
-            WheelGestureSlot.VERTICAL_SCROLL to SCROLL_ANKI_CARDS,
-            WheelGestureSlot.CLUTCH_HOLD_DRAG to SCROLL_ANKI_DECKS,
-            WheelGestureSlot.SINGLE_TAP to FLIP_ANKI_CARD,
-            WheelGestureSlot.DOUBLE_TAP to BACK_ACTION,
-            WheelGestureSlot.LONG_PRESS to GO_HOME,
-            WheelGestureSlot.INWARD_SWIPE to OPEN_RADIAL_MENU
-        )
-    }
+    NONE("Full-Bleed (0dp)", "0dp", 0),
+    SUBTLE("Subtle (3dp)", "3dp", 3),
+    BALANCED("Balanced (6dp)", "6dp", 6),
+    CLASSIC("Classic (10dp)", "10dp", 10);
 }
 
 sealed interface UiState<out T> {

@@ -13,16 +13,22 @@ import kotlin.math.roundToInt
  */
 @Immutable
 data class CustomThemeColors(
-    val backgroundHex: String = "#1B211E",
-    val primaryHex: String = "#72A382",
-    val secondaryHex: String = "#C79663",
-    val textHex: String = "#D7E0DA"
+    val backgroundHex: String = "#141517",
+    val primaryHex: String = "#D8DCE2",
+    val secondaryHex: String = "#9AA0A8",
+    val textHex: String = "#ECEFF4"
 ) {
     fun serialize(): String =
         "CUSTOM:${normalizeHex(backgroundHex)},${normalizeHex(primaryHex)},${normalizeHex(secondaryHex)},${normalizeHex(textHex)}"
 
     companion object {
-        val Default = CustomThemeColors()
+        val Monochrome = CustomThemeColors(
+            backgroundHex = "#141517",
+            primaryHex = "#D8DCE2",
+            secondaryHex = "#9AA0A8",
+            textHex = "#ECEFF4"
+        )
+        val Default = Monochrome
 
         fun parse(raw: String?): CustomThemeColors {
             if (raw.isNullOrBlank()) return Default
@@ -37,8 +43,9 @@ data class CustomThemeColors(
                     )
                 }
             }
-            // Migrate any legacy string gracefully to user-customizable colors
+            // Migrate any legacy string gracefully to user-customizable colors (defaulting to Monochrome)
             return when (raw) {
+                "MONOCHROME", "SAGE_DARK" -> Monochrome
                 "WARM_STONE" -> CustomThemeColors(
                     backgroundHex = "#DDD5C7",
                     primaryHex = "#8F5B3C",
@@ -67,13 +74,13 @@ data class CustomThemeColors(
             }
         }
 
-        fun normalizeHex(input: String, fallback: String = "#72A382"): String {
+        fun normalizeHex(input: String, fallback: String = "#D8DCE2"): String {
             val cleaned = input.trim().removePrefix("#").uppercase()
             val validHex = cleaned.length == 6 && cleaned.all { it in '0'..'9' || it in 'A'..'F' }
             return if (validHex) "#$cleaned" else fallback
         }
 
-        fun hexToColor(hex: String, fallback: Color = Color(0xFF72A382)): Color {
+        fun hexToColor(hex: String, fallback: Color = Color(0xFFD8DCE2)): Color {
             val norm = normalizeHex(hex, "")
             if (norm.length != 7) return fallback
             return try {
@@ -103,19 +110,21 @@ data class ColorSwatchOption(
 
 object ThemeColorSwatches {
     val backgroundSwatches: List<ColorSwatchOption> = listOf(
-        ColorSwatchOption("Moss Dark", "#1B211E"),
+        ColorSwatchOption("Mono Graphite", "#141517"),
         ColorSwatchOption("Obsidian", "#111214"),
+        ColorSwatchOption("Mono Paper", "#E5E7EB"),
+        ColorSwatchOption("Moss Dark", "#1B211E"),
         ColorSwatchOption("Warm Umber", "#1C1713"),
         ColorSwatchOption("Fjord Slate", "#1A2028"),
         ColorSwatchOption("Plum Night", "#201A24"),
         ColorSwatchOption("Deep Pine", "#14201B"),
         ColorSwatchOption("Warm E-Paper", "#DDD5C7"),
-        ColorSwatchOption("Soft Linen", "#E7E2D8"),
-        ColorSwatchOption("Sage Paper", "#D5DDD6"),
-        ColorSwatchOption("Mist Stone", "#D8DEE4")
+        ColorSwatchOption("Soft Linen", "#E7E2D8")
     )
 
     val primarySwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Mono Silver", "#D8DCE2"),
+        ColorSwatchOption("Mono Ash", "#B4BAC3"),
         ColorSwatchOption("Eucalyptus", "#72A382"),
         ColorSwatchOption("Amber Gold", "#D19248"),
         ColorSwatchOption("Fjord Blue", "#6B99B8"),
@@ -123,31 +132,29 @@ object ThemeColorSwatches {
         ColorSwatchOption("Lavender", "#9E84B8"),
         ColorSwatchOption("Seafoam Teal", "#5EA39A"),
         ColorSwatchOption("Warm Flax", "#B89B72"),
-        ColorSwatchOption("Rose Copper", "#BF7381"),
-        ColorSwatchOption("Espresso Ink", "#8F5B3C"),
         ColorSwatchOption("Soft Ivory", "#D8D2C5")
     )
 
     val secondarySwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Mono Pewter", "#9AA0A8"),
+        ColorSwatchOption("Mono Slate", "#7A8089"),
         ColorSwatchOption("Warm Ochre", "#C79663"),
         ColorSwatchOption("Sage Leaf", "#82A67C"),
         ColorSwatchOption("Aurora Violet", "#A388B5"),
         ColorSwatchOption("Glacier Cyan", "#6FA3B5"),
         ColorSwatchOption("Coral Clay", "#C77567"),
-        ColorSwatchOption("Honey Bronze", "#BA8C52"),
-        ColorSwatchOption("Forest Stamp", "#56735E"),
-        ColorSwatchOption("Warm Rose", "#B87A88")
+        ColorSwatchOption("Honey Bronze", "#BA8C52")
     )
 
     val textSwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Mono Frost", "#ECEFF4"),
+        ColorSwatchOption("Mono Mist", "#C9CED6"),
+        ColorSwatchOption("Mono Ink", "#18191C"),
         ColorSwatchOption("Sage Cream", "#D7E0DA"),
         ColorSwatchOption("Warm Flax", "#DFD2C3"),
         ColorSwatchOption("Glacier Mist", "#D4DCE4"),
         ColorSwatchOption("Soft Linen", "#EAE4D8"),
-        ColorSwatchOption("Dimmed Sand", "#B8B0A4"),
-        ColorSwatchOption("Espresso Ink", "#2B2620"),
-        ColorSwatchOption("Charcoal Ink", "#1F2421"),
-        ColorSwatchOption("Deep Slate", "#212830")
+        ColorSwatchOption("Espresso Ink", "#2B2620")
     )
 }
 

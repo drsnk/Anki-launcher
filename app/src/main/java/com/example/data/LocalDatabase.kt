@@ -20,7 +20,7 @@ data class LauncherProfileEntity(
     @PrimaryKey val id: String = "local_profile",
     val dockPosition: String = "RIGHT",
     val condensedThumbDock: Boolean = true,
-    val themeMode: String = "SAGE_DARK",
+    val themeMode: String = "MONOCHROME",
     val batteryEcoMode: Boolean = false,
     val dockPackagesCsv: String = "shortcut.phone,shortcut.browser,shortcut.messages,shortcut.clock,shortcut.settings",
     val dailyGoal: Long = 20L,

@@ -3,6 +3,8 @@
 
     <!-- Normal install-time permission allowing the Quick Settings button to pull down the system notification shade -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Runtime permission requested strictly from specific user UI interactions (never on app startup) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Play-policy compliant <queries> block to discover launchable apps without QUERY_ALL_PACKAGES -->
     <queries>

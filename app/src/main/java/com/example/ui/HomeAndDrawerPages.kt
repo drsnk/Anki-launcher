@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.data.DockShapeStyle
 import com.example.data.LaunchableApp
 import com.example.data.LauncherProfile
 import com.example.data.QuickLaunchAppItem
@@ -229,7 +230,9 @@ fun AppIconGraphic(
     app: LaunchableApp,
     iconSize: Dp,
     fallbackTint: Color,
-    palette: NeuPalette = LocalNeuPalette.current
+    palette: NeuPalette = LocalNeuPalette.current,
+    cornerRadius: Dp? = null,
+    isCircular: Boolean = false
 ) {
     val themeColorFilter = remember(
         palette.specKey,
@@ -239,7 +242,11 @@ fun AppIconGraphic(
     ) {
         buildThemeIconColorFilter(palette)
     }
-    val cornerShape = RoundedCornerShape(iconSize * 0.26f)
+    val cornerShape = if (isCircular) {
+        CircleShape
+    } else {
+        RoundedCornerShape(cornerRadius ?: (iconSize * 0.26f))
+    }
     val bitmap = app.iconBitmap
 
     if (bitmap != null) {
@@ -285,7 +292,7 @@ fun AppIconGraphic(
                 imageVector = app.icon,
                 contentDescription = app.label,
                 tint = palette.iconFilterLight,
-                modifier = Modifier.size(iconSize * 0.66f)
+                modifier = Modifier.size((iconSize * 0.62f).coerceAtLeast(14.dp))
             )
             Box(
                 modifier = Modifier
@@ -302,9 +309,13 @@ fun MinimalistHomePage(
     allApps: List<LaunchableApp>,
     quickLaunchItems: List<QuickLaunchAppItem>,
     quickLaunchGridMode: QuickLaunchGridMode,
+    iconPaddingDp: Int = 0,
+    dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
+    syncShapeToQuickLaunch: Boolean = true,
     statusBarTelemetry: SystemStatusBarTelemetry,
     systemBarTiles: List<SystemStatusBarTile>,
     onQuickLaunchSystemTile: (SystemBarTileCategory) -> Unit,
+    onHoldTileForTweak: (SystemBarTileCategory) -> Unit = {},
     onOpenQuickSettingsCustomizer: (String?) -> Unit,
     onOpenDimWhiteLightPopover: () -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
@@ -317,6 +328,8 @@ fun MinimalistHomePage(
 ) {
     val palette = LocalNeuPalette.current
     val ecoMode = LocalBatteryEcoMode.current
+    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val streakBarRadius = if (isCircular) 50.dp else 6.dp
 
     val goalProgress = remember(profile.reviewedToday, profile.dailyGoal) {
         val goal = profile.dailyGoal.coerceAtLeast(1L)
@@ -327,19 +340,19 @@ fun MinimalistHomePage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
     ) {
-        // 1. Static Zero-Polling Anki Daily Progress Bar
+        // 1. Static Zero-Polling Anki Daily Progress Bar (follows uniform geometry)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .neuRaised(
                     palette = palette,
-                    cornerRadius = 18.dp,
-                    elevation = 4.dp,
+                    cornerRadius = streakBarRadius,
+                    elevation = 3.dp,
                     ecoMode = ecoMode
                 )
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -347,7 +360,7 @@ fun MinimalistHomePage(
                 imageVector = Icons.Outlined.LocalFireDepartment,
                 contentDescription = "Anki review streak",
                 tint = palette.secondary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
             Text(
                 text = "${profile.streakDays}d · ${profile.reviewedToday}/${profile.dailyGoal}",
@@ -358,37 +371,46 @@ fun MinimalistHomePage(
                 modifier = Modifier
                     .weight(1f)
                     .height(6.dp)
-                    .neuPressed(palette = palette, cornerRadius = 3.dp, ecoMode = ecoMode)
+                    .neuPressed(
+                        palette = palette,
+                        cornerRadius = if (isCircular) 3.dp else 1.5.dp,
+                        ecoMode = ecoMode
+                    )
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(goalProgress.coerceAtLeast(0.05f))
                         .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(if (isCircular) 3.dp else 1.5.dp))
                         .background(palette.primary)
                 )
             }
         }
 
-        // 2. Compact Home Quick Settings Section (Long-Press Dim Light for % Popover)
-        HomeQuickSettingsSection(
-            statusBarTelemetry = statusBarTelemetry,
-            systemBarTiles = systemBarTiles,
-            onQuickLaunchSystemTile = onQuickLaunchSystemTile,
-            onOpenQuickSettingsCustomizer = onOpenQuickSettingsCustomizer,
-            onOpenDimWhiteLightPopover = onOpenDimWhiteLightPopover
-        )
-
-        // 3. Static 6-Column 2D Metro UI Square Bin-Packing Quick Launch Section
+        // 2. Static 6-Column 2D Metro UI Square Bin-Packing Quick Launch Section
         CustomizableQuickLaunchGridSection(
             allApps = allApps,
             quickLaunchItems = quickLaunchItems,
+            iconPaddingDp = iconPaddingDp,
+            dockShapeStyle = dockShapeStyle,
+            syncShapeToQuickLaunch = syncShapeToQuickLaunch,
             onLaunchApp = onLaunchApp,
             onResizeApp = onResizeQuickLaunchApp,
             onMoveApp = onMoveQuickLaunchApp,
             onMoveAppToIndex = onMoveQuickLaunchAppToIndex,
             onToggleAppInQuickLaunch = onToggleAppInQuickLaunch,
             onRemoveAppFromQuickLaunch = onRemoveAppFromQuickLaunch
+        )
+
+        // 3. Bottom-Anchored Streamlined Quick Settings Bar (Tap = Toggle, Hold = Minor Tweak Popover)
+        HomeQuickSettingsSection(
+            statusBarTelemetry = statusBarTelemetry,
+            systemBarTiles = systemBarTiles,
+            dockShapeStyle = dockShapeStyle,
+            onQuickLaunchSystemTile = onQuickLaunchSystemTile,
+            onHoldTileForTweak = onHoldTileForTweak,
+            onOpenQuickSettingsCustomizer = onOpenQuickSettingsCustomizer,
+            onOpenDimWhiteLightPopover = onOpenDimWhiteLightPopover
         )
     }
 }
@@ -405,6 +427,9 @@ fun MinimalistHomePage(
 fun CustomizableQuickLaunchGridSection(
     allApps: List<LaunchableApp>,
     quickLaunchItems: List<QuickLaunchAppItem>,
+    iconPaddingDp: Int = 0,
+    dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
+    syncShapeToQuickLaunch: Boolean = false,
     onLaunchApp: (LaunchableApp) -> Unit,
     onResizeApp: (String, QuickLaunchIconSize) -> Unit,
     onMoveApp: (String, Int) -> Unit,
@@ -450,20 +475,22 @@ fun CustomizableQuickLaunchGridSection(
     }
 
     val currentPlacedTiles by rememberUpdatedState(packedGrid.placedTiles)
+    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val sectionCornerRadius = if (isCircular) 22.dp else 6.dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .neuRaised(
                 palette = palette,
-                cornerRadius = 22.dp,
+                cornerRadius = sectionCornerRadius,
                 elevation = 4.dp,
                 ecoMode = ecoMode,
                 accentBorder = if (isCustomizing) palette.primary else Color.Transparent
             )
-            .padding(12.dp)
+            .padding(11.dp)
             .testTag("customizable_quick_launch_section"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         // 6-Column 2D Square Metro UI Tile Mosaic
         BoxWithConstraints(
@@ -479,6 +506,12 @@ fun CustomizableQuickLaunchGridSection(
             val gapPx = with(density) { gapDp.toPx() }
             val stepPx = cellSizePx + gapPx
 
+            val cellGuideShape = when {
+                syncShapeToQuickLaunch && dockShapeStyle == DockShapeStyle.CIRCULAR_PILL -> CircleShape
+                syncShapeToQuickLaunch && dockShapeStyle == DockShapeStyle.RECTANGULAR_SQUARE -> RoundedCornerShape(4.dp)
+                else -> RoundedCornerShape(cellSizeDp * 0.24f)
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -492,11 +525,11 @@ fun CustomizableQuickLaunchGridSection(
                                 modifier = Modifier
                                     .offset(x = stepDp * c, y = stepDp * r)
                                     .size(cellSizeDp)
-                                    .clip(RoundedCornerShape(cellSizeDp * 0.24f))
+                                    .clip(cellGuideShape)
                                     .border(
                                         width = 0.7.dp,
                                         color = palette.borderSubtle.copy(alpha = 0.35f),
-                                        shape = RoundedCornerShape(cellSizeDp * 0.24f)
+                                        shape = cellGuideShape
                                     )
                             )
                         }
@@ -527,6 +560,9 @@ fun CustomizableQuickLaunchGridSection(
                         isBeingDragged = isBeingDragged,
                         isCustomizing = isCustomizing,
                         isSelectedForEdit = activeSelectedId == placedTile.item.appId,
+                        iconPaddingDp = iconPaddingDp,
+                        dockShapeStyle = dockShapeStyle,
+                        syncShapeToQuickLaunch = syncShapeToQuickLaunch,
                         palette = palette,
                         ecoMode = ecoMode,
                         onTap = {
@@ -590,6 +626,8 @@ fun CustomizableQuickLaunchGridSection(
                     QuickLaunchEditTriggerTile(
                         tileSizeDp = cellSizeDp,
                         isCustomizing = isCustomizing,
+                        dockShapeStyle = dockShapeStyle,
+                        syncShapeToQuickLaunch = syncShapeToQuickLaunch,
                         palette = palette,
                         ecoMode = ecoMode,
                         onClick = {
@@ -859,6 +897,9 @@ private fun MetroSquareIconTile(
     isBeingDragged: Boolean,
     isCustomizing: Boolean,
     isSelectedForEdit: Boolean,
+    iconPaddingDp: Int,
+    dockShapeStyle: DockShapeStyle,
+    syncShapeToQuickLaunch: Boolean,
     palette: NeuPalette,
     ecoMode: Boolean,
     onTap: () -> Unit,
@@ -867,8 +908,19 @@ private fun MetroSquareIconTile(
     onUpdate2DDrag: (Float, Float) -> Unit,
     onEnd2DDrag: () -> Unit
 ) {
-    val iconSize = (tileSideDp * 0.56f).coerceAtLeast(22.dp)
-    val cornerRadius = (tileSideDp * 0.24f).coerceIn(11.dp, 26.dp)
+    val isCircularTile = syncShapeToQuickLaunch && dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val isSquareTile = syncShapeToQuickLaunch && dockShapeStyle == DockShapeStyle.RECTANGULAR_SQUARE
+
+    val cornerRadius = when {
+        isCircularTile -> tileSideDp / 2f
+        isSquareTile -> 4.dp
+        else -> (tileSideDp * 0.24f).coerceIn(11.dp, 26.dp)
+    }
+
+    // 0dp full-bleed by default (iconSize == tileSideDp), or inset by iconPaddingDp on each side
+    val padDp = iconPaddingDp.dp.coerceIn(0.dp, ((tileSideDp - 14.dp) / 2f).coerceAtLeast(0.dp))
+    val iconSize = (tileSideDp - padDp * 2f).coerceAtLeast(14.dp)
+    val iconCornerRadius = (cornerRadius - padDp).coerceAtLeast(2.dp)
 
     val tileMod = when {
         isBeingDragged -> {
@@ -937,12 +989,14 @@ private fun MetroSquareIconTile(
             .testTag("speed_app_${placedTile.app.id}"),
         contentAlignment = Alignment.Center
     ) {
-        // Strict 1:1 Square Icon-Only Presentation
+        // Strict 1:1 Icon Presentation (0dp full-bleed by default, or user-configured iconPaddingDp)
         AppIconGraphic(
             app = placedTile.app,
             iconSize = iconSize,
             fallbackTint = palette.primary,
-            palette = palette
+            palette = palette,
+            cornerRadius = iconCornerRadius,
+            isCircular = isCircularTile
         )
 
         // Subtle square span badge (1×1, 2×2, 3×3) shown only while customizing
@@ -974,11 +1028,17 @@ private fun MetroSquareIconTile(
 private fun QuickLaunchEditTriggerTile(
     tileSizeDp: Dp,
     isCustomizing: Boolean,
+    dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
+    syncShapeToQuickLaunch: Boolean = false,
     palette: NeuPalette,
     ecoMode: Boolean,
     onClick: () -> Unit
 ) {
-    val cornerRadius = (tileSizeDp * 0.24f).coerceIn(10.dp, 16.dp)
+    val cornerRadius = when {
+        syncShapeToQuickLaunch && dockShapeStyle == DockShapeStyle.CIRCULAR_PILL -> tileSizeDp / 2f
+        syncShapeToQuickLaunch && dockShapeStyle == DockShapeStyle.RECTANGULAR_SQUARE -> 4.dp
+        else -> (tileSizeDp * 0.24f).coerceIn(10.dp, 16.dp)
+    }
     Box(
         modifier = Modifier
             .size(tileSizeDp)
@@ -1240,6 +1300,8 @@ fun AlphabeticalSnapAppBrowser(
     snappedAlphabetLetter: Char,
     availableLetters: List<Char>,
     highlightedAppId: String? = null,
+    iconPaddingDp: Int = 0,
+    dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
     pinnedIds: Set<String>,
     quickLaunchIds: Set<String>,
     onSelectAlphabetLetter: (Char) -> Unit,
@@ -1252,6 +1314,11 @@ fun AlphabeticalSnapAppBrowser(
 
     val palette = LocalNeuPalette.current
     val ecoMode = LocalBatteryEcoMode.current
+    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val headerCardRadius = if (isCircular) 20.dp else 6.dp
+    val chipRadius = if (isCircular) 15.dp else 4.dp
+    val rowRadius = if (isCircular) 18.dp else 6.dp
+    val actionBtnRadius = if (isCircular) 19.dp else 4.dp
 
     val sortedApps = remember(allApps) {
         allApps.sortedBy { it.label.trim().lowercase() }
@@ -1264,7 +1331,6 @@ fun AlphabeticalSnapAppBrowser(
         }.toSortedMap()
     }
 
-    // Build flat list indices so LazyColumn snaps directly to either the active alphabet letter or the wheel-highlighted app
     val (letterHeaderIndexMap, appItemIndexMap) = remember(groupedByLetter) {
         val headerMap = mutableMapOf<Char, Int>()
         val itemMap = mutableMapOf<String, Int>()
@@ -1296,23 +1362,19 @@ fun AlphabeticalSnapAppBrowser(
         }
     }
 
-    val highlightedApp = remember(sortedApps, highlightedAppId) {
-        sortedApps.firstOrNull { it.id == highlightedAppId }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .testTag("alphabetical_snap_app_browser"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Active Alphabet Snap & Wheel Equator Indicator Bar + One-Tap Alphabet Rail
+        // Active Alphabet Snap Indicator Bar + One-Tap Alphabet Rail (follows uniform theme geometry)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .neuRaised(
                     palette = palette,
-                    cornerRadius = 18.dp,
+                    cornerRadius = headerCardRadius,
                     elevation = 4.dp,
                     ecoMode = ecoMode,
                     accentBorder = palette.primary.copy(alpha = 0.55f)
@@ -1335,7 +1397,7 @@ fun AlphabeticalSnapAppBrowser(
                             .size(34.dp)
                             .neuPressed(
                                 palette = palette,
-                                cornerRadius = 11.dp,
+                                cornerRadius = if (isCircular) 17.dp else 4.dp,
                                 ecoMode = ecoMode,
                                 accentBorder = palette.primary
                             ),
@@ -1350,11 +1412,7 @@ fun AlphabeticalSnapAppBrowser(
                     }
                     Column {
                         Text(
-                            text = if (highlightedApp != null) {
-                                "Equator: ${highlightedApp.label}"
-                            } else {
-                                "Alphabet Snap · $snappedAlphabetLetter"
-                            },
+                            text = "Alphabet Snap · $snappedAlphabetLetter",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
@@ -1362,7 +1420,7 @@ fun AlphabeticalSnapAppBrowser(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Spin wheel to scroll · Single-tap wheel to launch · Hold+drag for A–Z",
+                            text = "Swipe down on circular Home button · Double-tap Back",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.textMuted,
                             maxLines = 1,
@@ -1373,7 +1431,11 @@ fun AlphabeticalSnapAppBrowser(
 
                 Box(
                     modifier = Modifier
-                        .neuPressed(palette = palette, cornerRadius = 10.dp, ecoMode = ecoMode)
+                        .neuPressed(
+                            palette = palette,
+                            cornerRadius = if (isCircular) 50.dp else 4.dp,
+                            ecoMode = ecoMode
+                        )
                         .clickable(onClick = onBackToHome)
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("alphabet_browser_close_button"),
@@ -1404,14 +1466,14 @@ fun AlphabeticalSnapAppBrowser(
                                 if (isSnapped) {
                                     Modifier.neuPressed(
                                         palette = palette,
-                                        cornerRadius = 15.dp,
+                                        cornerRadius = chipRadius,
                                         ecoMode = ecoMode,
                                         accentBorder = palette.primary
                                     )
                                 } else {
                                     Modifier.neuRaised(
                                         palette = palette,
-                                        cornerRadius = 15.dp,
+                                        cornerRadius = chipRadius,
                                         elevation = 2.dp,
                                         ecoMode = ecoMode
                                     )
@@ -1454,7 +1516,7 @@ fun AlphabeticalSnapAppBrowser(
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
-                                .clip(CircleShape)
+                                .clip(if (isCircular) CircleShape else RoundedCornerShape(4.dp))
                                 .background(
                                     if (isCurrentSnap) palette.primary else palette.surface
                                 ),
@@ -1481,22 +1543,22 @@ fun AlphabeticalSnapAppBrowser(
                 items(appsInLetter, key = { it.id }) { app ->
                     val isPinnedToDock = app.id in pinnedIds
                     val isInQuickLaunch = app.id in quickLaunchIds
-                    val isWheelHighlighted = app.id == highlightedAppId
+                    val isHighlighted = app.id == highlightedAppId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
-                                if (isWheelHighlighted) {
+                                if (isHighlighted) {
                                     Modifier.neuPressed(
                                         palette = palette,
-                                        cornerRadius = 18.dp,
+                                        cornerRadius = rowRadius,
                                         ecoMode = ecoMode,
                                         accentBorder = palette.primary
                                     )
                                 } else {
                                     Modifier.neuRaised(
                                         palette = palette,
-                                        cornerRadius = 18.dp,
+                                        cornerRadius = rowRadius,
                                         elevation = 4.dp,
                                         ecoMode = ecoMode
                                     )
@@ -1512,39 +1574,41 @@ fun AlphabeticalSnapAppBrowser(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
+                            val rowPadDp = iconPaddingDp.dp.coerceIn(0.dp, 12.dp)
+                            val rowIconSize = (42.dp - rowPadDp * 2f).coerceAtLeast(18.dp)
+                            val rowWellCorner = if (isCircular) 21.dp else 4.dp
+                            val rowIconCorner = if (isCircular) (rowIconSize / 2f) else (4.dp - rowPadDp).coerceAtLeast(2.dp)
                             Box(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .neuPressed(
                                         palette = palette,
-                                        cornerRadius = 13.dp,
+                                        cornerRadius = rowWellCorner,
                                         ecoMode = ecoMode,
-                                        accentBorder = if (isWheelHighlighted) palette.primary else Color.Transparent
+                                        accentBorder = if (isHighlighted) palette.primary else Color.Transparent
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 AppIconGraphic(
                                     app = app,
-                                    iconSize = 25.dp,
+                                    iconSize = rowIconSize,
                                     fallbackTint = palette.primary,
-                                    palette = palette
+                                    palette = palette,
+                                    cornerRadius = rowIconCorner,
+                                    isCircular = isCircular
                                 )
                             }
                             Column {
                                 Text(
                                     text = app.label,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (isWheelHighlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (isWheelHighlighted) palette.primary else palette.textPrimary
+                                    fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    color = if (isHighlighted) palette.primary else palette.textPrimary
                                 )
                                 Text(
-                                    text = if (isWheelHighlighted) {
-                                        "EQUATOR INDEX · Single-tap wheel to launch"
-                                    } else {
-                                        app.category
-                                    },
+                                    text = app.category,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isWheelHighlighted) palette.primary else palette.textMuted
+                                    color = palette.textMuted
                                 )
                             }
                         }
@@ -1562,14 +1626,14 @@ fun AlphabeticalSnapAppBrowser(
                                         if (isInQuickLaunch) {
                                             Modifier.neuPressed(
                                                 palette = palette,
-                                                cornerRadius = 11.dp,
+                                                cornerRadius = actionBtnRadius,
                                                 ecoMode = ecoMode,
                                                 accentBorder = palette.secondary
                                             )
                                         } else {
                                             Modifier.neuRaised(
                                                 palette = palette,
-                                                cornerRadius = 11.dp,
+                                                cornerRadius = actionBtnRadius,
                                                 elevation = 2.dp,
                                                 ecoMode = ecoMode
                                             )
@@ -1596,14 +1660,14 @@ fun AlphabeticalSnapAppBrowser(
                                         if (isPinnedToDock) {
                                             Modifier.neuPressed(
                                                 palette = palette,
-                                                cornerRadius = 11.dp,
+                                                cornerRadius = actionBtnRadius,
                                                 ecoMode = ecoMode,
                                                 accentBorder = palette.primary
                                             )
                                         } else {
                                             Modifier.neuRaised(
                                                 palette = palette,
-                                                cornerRadius = 11.dp,
+                                                cornerRadius = actionBtnRadius,
                                                 elevation = 2.dp,
                                                 ecoMode = ecoMode
                                             )

@@ -72,13 +72,11 @@ import com.example.data.AnkiFlashcard
 import com.example.data.AnkiMediaAndPackageHelper
 import com.example.data.BatteryTelemetry
 import com.example.data.CardImageSideMode
+import com.example.data.DockShapeStyle
 import com.example.data.DockSide
+import com.example.data.IconPaddingPreset
 import com.example.data.ImageOcclusionMask
 import com.example.data.LauncherProfile
-import com.example.data.NavigationControlStyle
-import com.example.data.WheelAction
-import com.example.data.WheelGestureSlot
-import com.example.data.WheelPersona
 import com.example.ui.theme.ColorSwatchOption
 import com.example.ui.theme.CustomThemeColors
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -104,14 +102,13 @@ private enum class ThemeColorRole(val title: String, val badge: String) {
 @Composable
 fun LauncherSettingsSheet(
     profile: LauncherProfile,
-    navigationControlStyle: NavigationControlStyle = NavigationControlStyle.TACTILE_SIDE_WHEEL,
-    isAnkiPersonaCurrentlyActive: Boolean = false,
-    homeWheelActionMap: Map<WheelGestureSlot, WheelAction> = WheelAction.defaultHomeMappings(),
-    ankiWheelActionMap: Map<WheelGestureSlot, WheelAction> = WheelAction.defaultAnkiMappings(),
+    iconPaddingDp: Int = 0,
+    dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
+    syncShapeToQuickLaunch: Boolean = false,
     onDismiss: () -> Unit,
-    onSelectNavigationControlStyle: (NavigationControlStyle) -> Unit = {},
-    onSelectWheelGestureAction: (WheelPersona, WheelGestureSlot, WheelAction) -> Unit = { _, _, _ -> },
-    onResetWheelGestureActions: (WheelPersona) -> Unit = {},
+    onUpdateIconPaddingDp: (Int) -> Unit = {},
+    onSelectDockShapeStyle: (DockShapeStyle) -> Unit = {},
+    onToggleSyncShapeToQuickLaunch: (Boolean) -> Unit = {},
     onSelectDockSide: (DockSide) -> Unit,
     onToggleCondensedThumbDock: () -> Unit,
     onUpdateCustomThemeColors: (CustomThemeColors) -> Unit,
@@ -129,10 +126,6 @@ fun LauncherSettingsSheet(
     val currentSizeMode = AdaptiveCardSizeMode.fromRaw(profile.adaptiveCardSizeMode)
     val customColors = remember(profile.themeMode) { CustomThemeColors.parse(profile.themeMode) }
     var activeColorRole by remember { mutableStateOf(ThemeColorRole.PRIMARY) }
-    var selectedWheelPersonaTab by remember(isAnkiPersonaCurrentlyActive) {
-        mutableStateOf(if (isAnkiPersonaCurrentlyActive) WheelPersona.ANKI else WheelPersona.HOME)
-    }
-    var expandedGestureSlot by remember { mutableStateOf<WheelGestureSlot?>(null) }
 
     Box(
         modifier = Modifier
@@ -483,369 +476,362 @@ fun LauncherSettingsSheet(
                 }
             }
 
-            // 3. Navigation / Controls > Navigation Style (Classic Home Button vs Tactile Side Wheel)
-            //    + Conditional Wheel Gesture Action Mapping Menu (pops up ONLY when Tactile Side Wheel is selected)
+            // 3. Icon Padding (0dp Full-Bleed Default + 0..12dp Control) & Dock / Button Shape Style Selector
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .neuPressed(palette = palette, cornerRadius = 18.dp, ecoMode = ecoMode)
                     .padding(14.dp)
-                    .testTag("settings_navigation_controls_section"),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .testTag("settings_icon_padding_and_dock_shape_section"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "NAVIGATION / CONTROLS · NAVIGATION STYLE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.primary
-                )
-
+                // --- PART A: ICON PADDING CONTROL (0dp Full-Bleed Default, Presets + 0..12dp Slider) ---
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NavigationControlStyle.entries.forEach { styleOption ->
-                        val selected = navigationControlStyle == styleOption
-                        val mod = if (selected) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ICON PADDING · ${iconPaddingDp}DP (${if (iconPaddingDp == 0) "FULL-BLEED EDGE-TO-EDGE" else "INSET BEZEL"})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.primary
+                        )
+                        Text(
+                            text = "0dp removes icon padding everywhere; increase to restore bezel padding",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary
+                        )
+                    }
+
+                    if (iconPaddingDp != 0) {
+                        Box(
+                            modifier = Modifier
+                                .neuRaised(
+                                    palette = palette,
+                                    cornerRadius = 8.dp,
+                                    elevation = 2.dp,
+                                    ecoMode = ecoMode
+                                )
+                                .clickable { onUpdateIconPaddingDp(0) }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .testTag("settings_reset_icon_padding_zero")
+                        ) {
+                            Text(
+                                text = "0dp Full-Bleed",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.primary
+                            )
+                        }
+                    }
+                }
+
+                // 4 Icon Padding Preset Chips (0dp Full-Bleed, 3dp Subtle, 6dp Balanced, 10dp Classic)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconPaddingPreset.entries.forEach { preset ->
+                        val isPresetSelected = iconPaddingDp == preset.dpValue
+                        val presetMod = if (isPresetSelected) {
                             Modifier.neuPressed(
                                 palette = palette,
-                                cornerRadius = 14.dp,
+                                cornerRadius = 11.dp,
                                 ecoMode = ecoMode,
                                 accentBorder = palette.primary
                             )
                         } else {
                             Modifier.neuRaised(
                                 palette = palette,
-                                cornerRadius = 14.dp,
-                                elevation = 3.dp,
+                                cornerRadius = 11.dp,
+                                elevation = 2.dp,
                                 ecoMode = ecoMode
                             )
                         }
+
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .then(mod)
-                                .clickable { onSelectNavigationControlStyle(styleOption) }
-                                .padding(horizontal = 12.dp, vertical = 11.dp)
-                                .testTag("settings_nav_style_${styleOption.code.lowercase()}"),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .then(presetMod)
+                                .clickable { onUpdateIconPaddingDp(preset.dpValue) }
+                                .padding(horizontal = 6.dp, vertical = 8.dp)
+                                .testTag("settings_icon_padding_preset_${preset.name.lowercase()}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = styleOption.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (selected) palette.primary else palette.textPrimary
+                                text = preset.label.substringBefore(" ("),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isPresetSelected) palette.primary else palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = styleOption.description,
+                                text = preset.shortBadge,
+                                fontFamily = JetBrainsMonoFamily,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary
+                                color = if (isPresetSelected) palette.primary else palette.textSecondary
                             )
                         }
                     }
                 }
 
-                // Conditional Wheel Gesture Action Mapping Menu:
-                // Appears ONLY when Tactile Side Wheel is elected for navigation!
-                AnimatedVisibility(
-                    visible = navigationControlStyle == NavigationControlStyle.TACTILE_SIDE_WHEEL,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                // Fine-Tune 0dp..12dp Interactive Slider & -1dp / +1dp Steppers
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val activeMap = if (selectedWheelPersonaTab == WheelPersona.ANKI) {
-                        ankiWheelActionMap
-                    } else {
-                        homeWheelActionMap
-                    }
-                    val personaAccent = if (selectedWheelPersonaTab == WheelPersona.ANKI) {
-                        palette.secondary
-                    } else {
-                        palette.primary
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .neuRaised(palette = palette, cornerRadius = 9.dp, elevation = 2.dp, ecoMode = ecoMode)
+                            .clickable(enabled = iconPaddingDp > 0) {
+                                onUpdateIconPaddingDp((iconPaddingDp - 1).coerceIn(0, 12))
+                            }
+                            .testTag("settings_icon_padding_minus"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "−",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (iconPaddingDp > 0) palette.primary else palette.textMuted
+                        )
                     }
 
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .neuRaised(
-                                palette = palette,
-                                cornerRadius = 16.dp,
-                                elevation = 3.dp,
-                                ecoMode = ecoMode,
-                                accentBorder = personaAccent.copy(alpha = 0.45f)
-                            )
-                            .padding(12.dp)
-                            .testTag("settings_wheel_gesture_action_menu"),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .weight(1f)
+                            .height(22.dp)
+                            .neuPressed(palette = palette, cornerRadius = 11.dp, ecoMode = ecoMode)
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    onUpdateIconPaddingDp((fraction * 12f).roundToInt().coerceIn(0, 12))
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    onUpdateIconPaddingDp((fraction * 12f).roundToInt().coerceIn(0, 12))
+                                }
+                            }
+                            .padding(3.dp)
+                            .testTag("settings_icon_padding_slider")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "WHEEL GESTURE ACTION MAPPING",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = personaAccent
+                        val padFraction = (iconPaddingDp / 12f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(padFraction.coerceAtLeast(0.06f))
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (iconPaddingDp == 0) palette.secondary else palette.primary)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .neuRaised(palette = palette, cornerRadius = 9.dp, elevation = 2.dp, ecoMode = ecoMode)
+                            .clickable(enabled = iconPaddingDp < 12) {
+                                onUpdateIconPaddingDp((iconPaddingDp + 1).coerceIn(0, 12))
+                            }
+                            .testTag("settings_icon_padding_plus"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "+",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (iconPaddingDp < 12) palette.primary else palette.textMuted
+                        )
+                    }
+
+                    Text(
+                        text = "${iconPaddingDp}dp",
+                        fontFamily = JetBrainsMonoFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.primary,
+                        modifier = Modifier.widthIn(min = 34.dp)
+                    )
+                }
+
+                // --- PART B: DOCK & BUTTON SHAPE STYLE SELECTOR MENU ---
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "DOCK & BUTTON SHAPE STYLE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.secondary
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DockShapeStyle.entries.forEach { shapeOption ->
+                            val isSelectedShape = dockShapeStyle == shapeOption
+                            val isCircularOption = shapeOption == DockShapeStyle.CIRCULAR_PILL
+                            val cardMod = if (isSelectedShape) {
+                                Modifier.neuPressed(
+                                    palette = palette,
+                                    cornerRadius = 14.dp,
+                                    ecoMode = ecoMode,
+                                    accentBorder = palette.secondary
                                 )
+                            } else {
+                                Modifier.neuRaised(
+                                    palette = palette,
+                                    cornerRadius = 14.dp,
+                                    elevation = 3.dp,
+                                    ecoMode = ecoMode
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .then(cardMod)
+                                    .clickable { onSelectDockShapeStyle(shapeOption) }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                                    .testTag("settings_dock_shape_${shapeOption.code.lowercase()}"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                // Visual Dock & Button Geometry Preview Badge
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(
+                                                if (isCircularOption) RoundedCornerShape(50) else RoundedCornerShape(3.dp)
+                                            )
+                                            .background(palette.surface)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isSelectedShape) palette.secondary else palette.borderSubtle,
+                                                shape = if (isCircularOption) RoundedCornerShape(50) else RoundedCornerShape(3.dp)
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        repeat(3) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(if (isCircularOption) CircleShape else RoundedCornerShape(1.5.dp))
+                                                    .background(
+                                                        if (isSelectedShape) palette.secondary else palette.textSecondary
+                                                    )
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = shapeOption.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelectedShape) palette.secondary else palette.textMuted
+                                    )
+                                }
+
                                 Text(
-                                    text = "Assign actions or None for each wheel gesture per persona",
+                                    text = shapeOption.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelectedShape) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isSelectedShape) palette.secondary else palette.textPrimary
+                                )
+
+                                Text(
+                                    text = shapeOption.description,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.textSecondary
                                 )
                             }
-
-                            Box(
-                                modifier = Modifier
-                                    .neuRaised(
-                                        palette = palette,
-                                        cornerRadius = 8.dp,
-                                        elevation = 2.dp,
-                                        ecoMode = ecoMode
-                                    )
-                                    .clickable {
-                                        onResetWheelGestureActions(selectedWheelPersonaTab)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .testTag("settings_reset_wheel_actions_button")
-                            ) {
-                                Text(
-                                    text = "Reset Defaults",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = personaAccent
-                                )
-                            }
                         }
+                    }
 
-                        // Persona Switcher Tabs: [Home Persona] vs [Anki Studio Persona]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            WheelPersona.entries.forEach { personaOption ->
-                                val isPersonaSelected = selectedWheelPersonaTab == personaOption
-                                val tabAccent = if (personaOption == WheelPersona.ANKI) palette.secondary else palette.primary
-                                val tabMod = if (isPersonaSelected) {
-                                    Modifier.neuPressed(
-                                        palette = palette,
-                                        cornerRadius = 12.dp,
-                                        ecoMode = ecoMode,
-                                        accentBorder = tabAccent
-                                    )
-                                } else {
-                                    Modifier.neuRaised(
-                                        palette = palette,
-                                        cornerRadius = 12.dp,
-                                        elevation = 2.dp,
-                                        ecoMode = ecoMode
-                                    )
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .then(tabMod)
-                                        .clickable {
-                                            selectedWheelPersonaTab = personaOption
-                                            expandedGestureSlot = null
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                                        .testTag("wheel_persona_tab_${personaOption.code.lowercase()}"),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = personaOption.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isPersonaSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isPersonaSelected) tabAccent else palette.textPrimary
-                                    )
-                                    Text(
-                                        text = personaOption.subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        // 6 Wheel Gesture Slots for the selected Persona (each with None option)
+                    // --- PART C: OPTIONAL TOGGLE TO SYNC SHAPE TO QUICK LAUNCH TILES ---
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .neuRaised(
+                                palette = palette,
+                                cornerRadius = 14.dp,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode,
+                                accentBorder = if (syncShapeToQuickLaunch) palette.secondary.copy(alpha = 0.65f) else null
+                            )
+                            .clickable { onToggleSyncShapeToQuickLaunch(!syncShapeToQuickLaunch) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("settings_sync_shape_to_quick_launch_toggle"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
                         ) {
-                            WheelGestureSlot.entries.forEach { slot ->
-                                val assignedAction = activeMap[slot] ?: WheelAction.NONE
-                                val isSlotExpanded = expandedGestureSlot == slot
-                                val isNone = assignedAction == WheelAction.NONE
-                                val slotChoices = remember(slot, selectedWheelPersonaTab) {
-                                    slot.availableActionsFor(selectedWheelPersonaTab)
-                                }
+                            Text(
+                                text = "Apply Shape to Quick Launch Tiles",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = if (syncShapeToQuickLaunch) {
+                                    "Quick Launch grid tiles match ${dockShapeStyle.shortLabel}"
+                                } else {
+                                    "Quick Launch uses default rounded Metro tiles"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary
+                            )
+                        }
 
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .neuPressed(
+                        Box(
+                            modifier = Modifier
+                                .then(
+                                    if (syncShapeToQuickLaunch) {
+                                        Modifier.neuPressed(
                                             palette = palette,
-                                            cornerRadius = 14.dp,
+                                            cornerRadius = 10.dp,
                                             ecoMode = ecoMode,
-                                            accentBorder = if (isSlotExpanded) personaAccent else null
+                                            accentBorder = palette.secondary
                                         )
-                                        .padding(horizontal = 11.dp, vertical = 9.dp)
-                                        .testTag("wheel_gesture_slot_row_${slot.code.lowercase()}"),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                expandedGestureSlot = if (isSlotExpanded) null else slot
-                                            },
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = slot.label,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.textPrimary
-                                            )
-                                            Text(
-                                                text = slot.description,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.textSecondary
-                                            )
-                                        }
-
-                                        Box(
-                                            modifier = Modifier
-                                                .neuRaised(
-                                                    palette = palette,
-                                                    cornerRadius = 10.dp,
-                                                    elevation = 2.dp,
-                                                    ecoMode = ecoMode,
-                                                    accentBorder = if (isNone) {
-                                                        palette.textMuted.copy(alpha = 0.45f)
-                                                    } else {
-                                                        personaAccent.copy(alpha = 0.7f)
-                                                    }
-                                                )
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                                .testTag("wheel_gesture_slot_badge_${slot.code.lowercase()}")
-                                        ) {
-                                            Text(
-                                                text = assignedAction.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isNone) palette.textMuted else personaAccent
-                                            )
-                                        }
+                                    } else {
+                                        Modifier.neuRaised(
+                                            palette = palette,
+                                            cornerRadius = 10.dp,
+                                            elevation = 2.dp,
+                                            ecoMode = ecoMode
+                                        )
                                     }
-
-                                    // Expandable Action Choices (Always starts with None (Disabled))
-                                    AnimatedVisibility(
-                                        visible = isSlotExpanded,
-                                        enter = fadeIn() + expandVertically(),
-                                        exit = fadeOut() + shrinkVertically()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "SELECT ACTION FOR ${slot.shortLabel.uppercase()} (${selectedWheelPersonaTab.shortLabel.uppercase()}):",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = personaAccent
-                                            )
-
-                                            slotChoices.forEach { candidateAction ->
-                                                val isChosen = candidateAction == assignedAction
-                                                val isCandidateNone = candidateAction == WheelAction.NONE
-                                                val choiceMod = if (isChosen) {
-                                                    Modifier.neuPressed(
-                                                        palette = palette,
-                                                        cornerRadius = 11.dp,
-                                                        ecoMode = ecoMode,
-                                                        accentBorder = if (isCandidateNone) palette.againColor else personaAccent
-                                                    )
-                                                } else {
-                                                    Modifier.neuRaised(
-                                                        palette = palette,
-                                                        cornerRadius = 11.dp,
-                                                        elevation = 2.dp,
-                                                        ecoMode = ecoMode
-                                                    )
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .minimumInteractiveComponentSize()
-                                                        .then(choiceMod)
-                                                        .clickable {
-                                                            onSelectWheelGestureAction(
-                                                                selectedWheelPersonaTab,
-                                                                slot,
-                                                                candidateAction
-                                                            )
-                                                            expandedGestureSlot = null
-                                                        }
-                                                        .padding(horizontal = 11.dp, vertical = 8.dp)
-                                                        .testTag(
-                                                            "wheel_action_option_${slot.code.lowercase()}_${candidateAction.code.lowercase()}"
-                                                        ),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .padding(end = 8.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = candidateAction.label,
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            fontWeight = if (isChosen) FontWeight.Bold else FontWeight.SemiBold,
-                                                            color = when {
-                                                                isChosen && isCandidateNone -> palette.againColor
-                                                                isChosen -> personaAccent
-                                                                isCandidateNone -> palette.textSecondary
-                                                                else -> palette.textPrimary
-                                                            }
-                                                        )
-                                                        Text(
-                                                            text = candidateAction.description,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = palette.textMuted
-                                                        )
-                                                    }
-
-                                                    Text(
-                                                        text = if (isChosen) "ACTIVE" else candidateAction.shortBadge,
-                                                        fontFamily = JetBrainsMonoFamily,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (isChosen) personaAccent else palette.textMuted
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                                )
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (syncShapeToQuickLaunch) "SYNCED" else "DOCK ONLY",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (syncShapeToQuickLaunch) palette.secondary else palette.textMuted
+                            )
                         }
                     }
                 }

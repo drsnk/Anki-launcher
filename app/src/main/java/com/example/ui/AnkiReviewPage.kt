@@ -85,6 +85,7 @@ import com.example.R
 import com.example.data.AdaptiveCardSizeMode
 import com.example.data.AnkiFlashcard
 import com.example.data.AnkiMediaAndPackageHelper
+import com.example.data.DockShapeStyle
 import com.example.data.ImageOcclusionMask
 import com.example.data.LauncherProfile
 import com.example.data.ReviewRating
@@ -117,7 +118,8 @@ fun AnkiReviewPage(
     onOpenPackageHubClick: () -> Unit,
     onCycleCardSizeMode: () -> Unit,
     onRestoreStarterDecks: () -> Unit,
-    onBackToHome: () -> Unit
+    onBackToHome: () -> Unit,
+    dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL
 ) {
     BackHandler(onBack = onBackToHome)
 
@@ -125,6 +127,10 @@ fun AnkiReviewPage(
     val palette = LocalNeuPalette.current
     val ecoMode = LocalBatteryEcoMode.current
     val nowMillis = System.currentTimeMillis()
+    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val chipRadius = if (isCircular) 50.dp else 4.dp
+    val cardRadius = if (isCircular) 24.dp else 6.dp
+    val buttonRadius = if (isCircular) 50.dp else 6.dp
     val sizeMode = remember(profile.adaptiveCardSizeMode) {
         AdaptiveCardSizeMode.fromRaw(profile.adaptiveCardSizeMode)
     }
@@ -200,14 +206,14 @@ fun AnkiReviewPage(
                     val chipMod = if (isSelected) {
                         Modifier.neuPressed(
                             palette = palette,
-                            cornerRadius = 11.dp,
+                            cornerRadius = chipRadius,
                             ecoMode = ecoMode,
                             accentBorder = palette.secondary
                         )
                     } else {
                         Modifier.neuRaised(
                             palette = palette,
-                            cornerRadius = 11.dp,
+                            cornerRadius = chipRadius,
                             elevation = 2.dp,
                             ecoMode = ecoMode
                         )
@@ -232,7 +238,7 @@ fun AnkiReviewPage(
                 modifier = Modifier
                     .neuPressed(
                         palette = palette,
-                        cornerRadius = 11.dp,
+                        cornerRadius = chipRadius,
                         ecoMode = ecoMode,
                         accentBorder = palette.tertiary.copy(alpha = 0.6f)
                     )
@@ -264,7 +270,7 @@ fun AnkiReviewPage(
                 modifier = Modifier
                     .neuRaised(
                         palette = palette,
-                        cornerRadius = 11.dp,
+                        cornerRadius = chipRadius,
                         elevation = 3.dp,
                         ecoMode = ecoMode,
                         accentBorder = palette.secondary
@@ -298,7 +304,7 @@ fun AnkiReviewPage(
                 modifier = Modifier
                     .neuRaised(
                         palette = palette,
-                        cornerRadius = 11.dp,
+                        cornerRadius = chipRadius,
                         elevation = 3.dp,
                         ecoMode = ecoMode,
                         accentBorder = palette.primary
@@ -332,7 +338,7 @@ fun AnkiReviewPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .neuPressed(palette = palette, cornerRadius = 14.dp, ecoMode = ecoMode)
+                .neuPressed(palette = palette, cornerRadius = chipRadius, ecoMode = ecoMode)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -426,7 +432,7 @@ fun AnkiReviewPage(
                             modifier = cardSizingModifier
                                 .neuRaised(
                                     palette = palette,
-                                    cornerRadius = 24.dp,
+                                    cornerRadius = cardRadius,
                                     elevation = 6.dp,
                                     ecoMode = ecoMode,
                                     accentBorder = if (isCardFlipped) palette.secondary else palette.primary.copy(alpha = 0.45f)
@@ -770,7 +776,7 @@ fun AnkiReviewPage(
                                 .minimumInteractiveComponentSize()
                                 .neuRaised(
                                     palette = palette,
-                                    cornerRadius = 18.dp,
+                                    cornerRadius = buttonRadius,
                                     elevation = 5.dp,
                                     ecoMode = ecoMode,
                                     accentBorder = palette.primary
@@ -799,6 +805,7 @@ fun AnkiReviewPage(
                                 accentColor = palette.againColor,
                                 palette = palette,
                                 ecoMode = ecoMode,
+                                cornerRadius = buttonRadius,
                                 onClick = { onRateCard(currentCard, ReviewRating.AGAIN) },
                                 tag = "rate_button_again"
                             )
@@ -809,6 +816,7 @@ fun AnkiReviewPage(
                                 accentColor = palette.hardColor,
                                 palette = palette,
                                 ecoMode = ecoMode,
+                                cornerRadius = buttonRadius,
                                 onClick = { onRateCard(currentCard, ReviewRating.HARD) },
                                 tag = "rate_button_hard"
                             )
@@ -819,6 +827,7 @@ fun AnkiReviewPage(
                                 accentColor = palette.goodColor,
                                 palette = palette,
                                 ecoMode = ecoMode,
+                                cornerRadius = buttonRadius,
                                 onClick = { onRateCard(currentCard, ReviewRating.GOOD) },
                                 tag = "rate_button_good"
                             )
@@ -829,6 +838,7 @@ fun AnkiReviewPage(
                                 accentColor = palette.easyColor,
                                 palette = palette,
                                 ecoMode = ecoMode,
+                                cornerRadius = buttonRadius,
                                 onClick = { onRateCard(currentCard, ReviewRating.EASY) },
                                 tag = "rate_button_easy"
                             )
@@ -1586,6 +1596,7 @@ private fun Sm2RatingButton(
     accentColor: Color,
     palette: NeuPalette,
     ecoMode: Boolean,
+    cornerRadius: Dp = 16.dp,
     onClick: () -> Unit,
     tag: String
 ) {
@@ -1594,7 +1605,7 @@ private fun Sm2RatingButton(
             .minimumInteractiveComponentSize()
             .neuRaised(
                 palette = palette,
-                cornerRadius = 16.dp,
+                cornerRadius = cornerRadius,
                 elevation = 4.dp,
                 ecoMode = ecoMode,
                 accentBorder = accentColor

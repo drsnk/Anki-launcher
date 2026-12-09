@@ -49,9 +49,9 @@ object DeviceLauncherHelper {
     private const val KEY_QUICK_LAUNCH_GRID_MODE = "quick_launch_grid_mode_v1"
     private const val KEY_RECENT_APP_IDS = "recent_app_ids_v1"
     private const val KEY_ANKI_DOCK_ORDER = "anki_dock_order_v1"
-    private const val KEY_NAVIGATION_CONTROL_STYLE = "navigation_control_style_v1"
-    private const val KEY_HOME_WHEEL_ACTION_MAP = "home_wheel_action_map_v1"
-    private const val KEY_ANKI_WHEEL_ACTION_MAP = "anki_wheel_action_map_v1"
+    private const val KEY_ICON_PADDING_DP = "icon_padding_dp_v1"
+    private const val KEY_DOCK_SHAPE_STYLE = "dock_shape_style_v1"
+    private const val KEY_SYNC_SHAPE_TO_QUICK_LAUNCH = "sync_shape_to_quick_launch_v1"
 
     val DEFAULT_ANKI_DOCK_ORDER = listOf(
         "ANKI_STUDIO",
@@ -98,14 +98,15 @@ object DeviceLauncherHelper {
     private val _ankiDockOrder = MutableStateFlow(DEFAULT_ANKI_DOCK_ORDER)
     val ankiDockOrder: StateFlow<List<String>> = _ankiDockOrder.asStateFlow()
 
-    private val _navigationControlStyle = MutableStateFlow(NavigationControlStyle.TACTILE_SIDE_WHEEL)
-    val navigationControlStyle: StateFlow<NavigationControlStyle> = _navigationControlStyle.asStateFlow()
+    // Default icon padding is 0dp (full-bleed edge-to-edge everywhere)
+    private val _iconPaddingDp = MutableStateFlow(0)
+    val iconPaddingDp: StateFlow<Int> = _iconPaddingDp.asStateFlow()
 
-    private val _homeWheelActionMap = MutableStateFlow(WheelAction.defaultHomeMappings())
-    val homeWheelActionMap: StateFlow<Map<WheelGestureSlot, WheelAction>> = _homeWheelActionMap.asStateFlow()
+    private val _dockShapeStyle = MutableStateFlow(DockShapeStyle.CIRCULAR_PILL)
+    val dockShapeStyle: StateFlow<DockShapeStyle> = _dockShapeStyle.asStateFlow()
 
-    private val _ankiWheelActionMap = MutableStateFlow(WheelAction.defaultAnkiMappings())
-    val ankiWheelActionMap: StateFlow<Map<WheelGestureSlot, WheelAction>> = _ankiWheelActionMap.asStateFlow()
+    private val _syncShapeToQuickLaunch = MutableStateFlow(true)
+    val syncShapeToQuickLaunch: StateFlow<Boolean> = _syncShapeToQuickLaunch.asStateFlow()
 
     @Volatile
     private var prefsInitialized = false
@@ -156,111 +157,44 @@ object DeviceLauncherHelper {
                 _ankiDockOrder.value = completeOrder
             }
 
-            val rawNavStyle = prefs.getString(KEY_NAVIGATION_CONTROL_STYLE, null)
-            if (!rawNavStyle.isNullOrBlank()) {
-                _navigationControlStyle.value = NavigationControlStyle.fromCode(rawNavStyle)
+            _iconPaddingDp.value = prefs.getInt(KEY_ICON_PADDING_DP, 0).coerceIn(0, 12)
+
+            val rawDockShape = prefs.getString(KEY_DOCK_SHAPE_STYLE, null)
+            if (!rawDockShape.isNullOrBlank()) {
+                _dockShapeStyle.value = DockShapeStyle.fromCode(rawDockShape)
             }
 
-            val rawHomeMap = prefs.getString(KEY_HOME_WHEEL_ACTION_MAP, null)
-            if (!rawHomeMap.isNullOrBlank()) {
-                _homeWheelActionMap.value = parseWheelActionMap(
-                    raw = rawHomeMap,
-                    fallback = WheelAction.defaultHomeMappings()
-                )
-            }
-
-            val rawAnkiMap = prefs.getString(KEY_ANKI_WHEEL_ACTION_MAP, null)
-            if (!rawAnkiMap.isNullOrBlank()) {
-                _ankiWheelActionMap.value = parseWheelActionMap(
-                    raw = rawAnkiMap,
-                    fallback = WheelAction.defaultAnkiMappings()
-                )
-            }
+            _syncShapeToQuickLaunch.value = prefs.getBoolean(KEY_SYNC_SHAPE_TO_QUICK_LAUNCH, true)
 
             prefsInitialized = true
         }
     }
 
-    private fun parseWheelActionMap(
-        raw: String,
-        fallback: Map<WheelGestureSlot, WheelAction>
-    ): Map<WheelGestureSlot, WheelAction> {
-        val result = fallback.toMutableMap()
-        raw.split(";").forEach { entry ->
-            val parts = entry.split(":")
-            val slot = WheelGestureSlot.fromCode(parts.getOrNull(0)?.trim())
-            val action = WheelAction.fromCode(parts.getOrNull(1)?.trim())
-            if (slot != null && action != null) {
-                result[slot] = action
-            }
-        }
-        return result
-    }
-
-    private fun serializeWheelActionMap(map: Map<WheelGestureSlot, WheelAction>): String {
-        return WheelGestureSlot.entries.joinToString(";") { slot ->
-            val action = map[slot] ?: WheelAction.NONE
-            "${slot.code}:${action.code}"
-        }
-    }
-
-    fun setWheelGestureAction(
-        context: Context,
-        persona: WheelPersona,
-        slot: WheelGestureSlot,
-        action: WheelAction
-    ) {
-        when (persona) {
-            WheelPersona.HOME -> {
-                val updated = _homeWheelActionMap.value.toMutableMap().apply { put(slot, action) }
-                _homeWheelActionMap.value = updated
-                context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_HOME_WHEEL_ACTION_MAP, serializeWheelActionMap(updated))
-                    .apply()
-            }
-            WheelPersona.ANKI -> {
-                val updated = _ankiWheelActionMap.value.toMutableMap().apply { put(slot, action) }
-                _ankiWheelActionMap.value = updated
-                context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_ANKI_WHEEL_ACTION_MAP, serializeWheelActionMap(updated))
-                    .apply()
-            }
-        }
-    }
-
-    fun resetWheelGestureActions(context: Context, persona: WheelPersona) {
-        when (persona) {
-            WheelPersona.HOME -> {
-                val defaults = WheelAction.defaultHomeMappings()
-                _homeWheelActionMap.value = defaults
-                context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_HOME_WHEEL_ACTION_MAP, serializeWheelActionMap(defaults))
-                    .apply()
-            }
-            WheelPersona.ANKI -> {
-                val defaults = WheelAction.defaultAnkiMappings()
-                _ankiWheelActionMap.value = defaults
-                context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_ANKI_WHEEL_ACTION_MAP, serializeWheelActionMap(defaults))
-                    .apply()
-            }
-        }
-    }
-
-    fun setNavigationControlStyle(context: Context, style: NavigationControlStyle) {
-        _navigationControlStyle.value = style
+    fun setIconPaddingDp(context: Context, dpValue: Int) {
+        val clamped = dpValue.coerceIn(0, 12)
+        _iconPaddingDp.value = clamped
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_NAVIGATION_CONTROL_STYLE, style.code)
+            .putInt(KEY_ICON_PADDING_DP, clamped)
+            .apply()
+    }
+
+    fun setDockShapeStyle(context: Context, style: DockShapeStyle) {
+        _dockShapeStyle.value = style
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_DOCK_SHAPE_STYLE, style.code)
+            .apply()
+    }
+
+    fun setSyncShapeToQuickLaunch(context: Context, enabled: Boolean) {
+        _syncShapeToQuickLaunch.value = enabled
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SYNC_SHAPE_TO_QUICK_LAUNCH, enabled)
             .apply()
     }
 
@@ -385,8 +319,40 @@ object DeviceLauncherHelper {
             .apply()
     }
 
+    fun parseBatteryIntent(intent: Intent?): BatteryTelemetry {
+        if (intent == null) return BatteryTelemetry()
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val percentage = if (level >= 0 && scale > 0) {
+            ((level.toFloat() / scale.toFloat()) * 100f).toInt().coerceIn(0, 100)
+        } else {
+            92
+        }
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL ||
+            plugged > 0
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 275)
+        val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 4120)
+        return BatteryTelemetry(
+            percentage = percentage,
+            charging = isCharging,
+            temperatureCelsius = tempTenths / 10f,
+            voltageMv = voltageMv
+        )
+    }
+
     fun readBatteryTelemetry(context: Context): BatteryTelemetry {
-        return BatteryTelemetry()
+        return try {
+            val stickyIntent = context.applicationContext.registerReceiver(
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            )
+            parseBatteryIntent(stickyIntent)
+        } catch (_: Exception) {
+            BatteryTelemetry()
+        }
     }
 
     fun loadLaunchableApps(context: Context, forceRefresh: Boolean = false): List<LaunchableApp> {
