@@ -26,7 +26,8 @@ data class LauncherProfileEntity(
     val dailyGoal: Long = 20L,
     val reviewedToday: Long = 0L,
     val streakDays: Long = 1L,
-    val lastReviewDate: String = ""
+    val lastReviewDate: String = "",
+    val adaptiveCardSizeMode: String = AdaptiveCardSizeMode.AUTO_FIT.name
 ) {
     fun toDomain(): LauncherProfile = LauncherProfile(
         id = id,
@@ -38,7 +39,8 @@ data class LauncherProfileEntity(
         dailyGoal = dailyGoal,
         reviewedToday = reviewedToday,
         streakDays = streakDays,
-        lastReviewDate = lastReviewDate
+        lastReviewDate = lastReviewDate,
+        adaptiveCardSizeMode = adaptiveCardSizeMode
     )
 }
 
@@ -58,7 +60,11 @@ data class AnkiFlashcardEntity(
     val cardState: String,
     val lastRating: String,
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val frontImagePath: String = "",
+    val backImagePath: String = "",
+    val imageSideMode: String = CardImageSideMode.SIDE_SPECIFIC.name,
+    val occlusionRectsJson: String = ""
 ) {
     fun toDomain(): AnkiFlashcard = AnkiFlashcard(
         id = id,
@@ -75,8 +81,36 @@ data class AnkiFlashcardEntity(
         cardState = cardState,
         lastRating = lastRating,
         createdAtMillis = createdAtMillis,
-        updatedAtMillis = updatedAtMillis
+        updatedAtMillis = updatedAtMillis,
+        frontImagePath = frontImagePath,
+        backImagePath = backImagePath,
+        imageSideMode = imageSideMode,
+        occlusionRectsJson = occlusionRectsJson
     )
+
+    companion object {
+        fun fromDomain(card: AnkiFlashcard): AnkiFlashcardEntity = AnkiFlashcardEntity(
+            id = card.id,
+            deckName = card.deckName,
+            front = card.front,
+            back = card.back,
+            hint = card.hint,
+            tagsCsv = card.tags.joinToString(","),
+            intervalDays = card.intervalDays,
+            easeFactorPermille = card.easeFactorPermille,
+            repetitions = card.repetitions,
+            lapses = card.lapses,
+            dueEpochMillis = card.dueEpochMillis,
+            cardState = card.cardState,
+            lastRating = card.lastRating,
+            createdAtMillis = card.createdAtMillis,
+            updatedAtMillis = card.updatedAtMillis,
+            frontImagePath = card.frontImagePath,
+            backImagePath = card.backImagePath,
+            imageSideMode = card.imageSideMode,
+            occlusionRectsJson = card.occlusionRectsJson
+        )
+    }
 }
 
 @Dao
@@ -92,6 +126,9 @@ interface NeuAnkiDao {
 
     @Query("SELECT * FROM anki_flashcards ORDER BY dueEpochMillis ASC")
     fun observeFlashcards(): Flow<List<AnkiFlashcardEntity>>
+
+    @Query("SELECT * FROM anki_flashcards ORDER BY dueEpochMillis ASC")
+    suspend fun getAllFlashcardsOnce(): List<AnkiFlashcardEntity>
 
     @Query("SELECT COUNT(*) FROM anki_flashcards")
     suspend fun getFlashcardCount(): Int
@@ -114,7 +151,7 @@ interface NeuAnkiDao {
 
 @Database(
     entities = [LauncherProfileEntity::class, AnkiFlashcardEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class NeuAnkiDatabase : RoomDatabase() {
@@ -137,6 +174,26 @@ abstract class NeuAnkiDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE launcher_profile ADD COLUMN adaptiveCardSizeMode TEXT NOT NULL DEFAULT 'AUTO_FIT'"
+                )
+                db.execSQL(
+                    "ALTER TABLE anki_flashcards ADD COLUMN frontImagePath TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE anki_flashcards ADD COLUMN backImagePath TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE anki_flashcards ADD COLUMN imageSideMode TEXT NOT NULL DEFAULT 'SIDE_SPECIFIC'"
+                )
+                db.execSQL(
+                    "ALTER TABLE anki_flashcards ADD COLUMN occlusionRectsJson TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: NeuAnkiDatabase? = null
 
@@ -147,7 +204,7 @@ abstract class NeuAnkiDatabase : RoomDatabase() {
                     NeuAnkiDatabase::class.java,
                     "neu_anki_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

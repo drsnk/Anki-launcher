@@ -40,7 +40,6 @@ object Sm2Scheduler {
                     easeFactorPermille = newEase,
                     repetitions = 0L,
                     lapses = newLapses,
-                    // Due in 1 minute so user can re-practice during session
                     dueEpochMillis = nowMillis + MINUTE_MILLIS,
                     cardState = nextState,
                     lastRating = rating.name
@@ -129,10 +128,56 @@ object StarterDecks {
         val front: String,
         val back: String,
         val hint: String,
-        val tags: List<String>
+        val tags: List<String>,
+        val frontImagePath: String = "",
+        val backImagePath: String = "",
+        val imageSideMode: String = CardImageSideMode.SIDE_SPECIFIC.name,
+        val occlusionRectsJson: String = ""
     )
 
     val defaultCards: List<SeedCard> = listOf(
+        SeedCard(
+            deckName = "Neuroscience Core",
+            front = "Identify the two occluded phases (#1 and #2) on the Neuron Action Potential diagram below:",
+            back = "#1: Rapid Depolarization (Voltage-gated Na+ channels open, Na+ rushes in to +40 mV).\n#2: Repolarization (Na+ channels inactivate, delayed K+ channels open, K+ exits cell).",
+            hint = "#1 is rising phase (Na+); #2 is falling phase (K+)",
+            tags = listOf("occlusion", "neuro", "diagram"),
+            frontImagePath = "builtin://diagram_action_potential",
+            backImagePath = "builtin://diagram_action_potential",
+            imageSideMode = CardImageSideMode.OCCLUDED_FRONT_REVEALED_BACK.name,
+            occlusionRectsJson = ImageOcclusionMask.serializeList(
+                listOf(
+                    ImageOcclusionMask(
+                        id = "mask_depol",
+                        normX = 0.21f,
+                        normY = 0.26f,
+                        normW = 0.25f,
+                        normH = 0.22f,
+                        label = "#1 Phase?",
+                        isTarget = true
+                    ),
+                    ImageOcclusionMask(
+                        id = "mask_repol",
+                        normX = 0.56f,
+                        normY = 0.30f,
+                        normW = 0.26f,
+                        normH = 0.22f,
+                        label = "#2 Phase?",
+                        isTarget = true
+                    )
+                )
+            )
+        ),
+        SeedCard(
+            deckName = "Neuroscience Core",
+            front = "Examine this unlabeled cortical lobe diagram. Which functional region is highlighted in the anterior frontal pole?",
+            back = "Prefrontal Cortex (Brodmann Areas 9–12, 46–47): Executive working memory, inhibitory control, and goal-directed planning. Notice how the labeled answer diagram appears exclusively on the back side.",
+            hint = "Executive control center in the anterior frontal lobe",
+            tags = listOf("anatomy", "visual", "side-specific"),
+            frontImagePath = "builtin://diagram_synapse_front",
+            backImagePath = "builtin://diagram_synapse_back",
+            imageSideMode = CardImageSideMode.SIDE_SPECIFIC.name
+        ),
         SeedCard(
             deckName = "Neuroscience Core",
             front = "What maintains the -70 mV resting membrane potential in a typical neuron?",

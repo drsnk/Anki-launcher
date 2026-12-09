@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Normal install-time permission allowing the Quick Settings button to pull down the system notification shade -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+
     <!-- Play-policy compliant <queries> block to discover launchable apps without QUERY_ALL_PACKAGES -->
     <queries>
         <intent>

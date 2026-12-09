@@ -8,7 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -21,12 +21,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-val LocalNeuPalette = staticCompositionLocalOf { SageDarkPalette }
-val LocalBatteryEcoMode = staticCompositionLocalOf { false }
+val LocalNeuPalette = compositionLocalOf { DefaultNeuPalette }
+val LocalBatteryEcoMode = compositionLocalOf { false }
 
 @Composable
 fun NeuAnkiTheme(
-    palette: NeuPalette = SageDarkPalette,
+    palette: NeuPalette = DefaultNeuPalette,
     batteryEcoMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -48,9 +48,9 @@ fun NeuAnkiTheme(
     } else {
         lightColorScheme(
             primary = palette.primary,
-            onPrimary = Color.White,
+            onPrimary = palette.background,
             secondary = palette.secondary,
-            onSecondary = Color.White,
+            onSecondary = palette.background,
             tertiary = palette.tertiary,
             background = palette.background,
             onBackground = palette.textPrimary,
@@ -92,7 +92,7 @@ fun Modifier.neuRaised(
         return this
             .clip(shape)
             .background(surfaceColor, shape)
-            .border(1.dp, accentBorder ?: palette.borderSubtle, shape)
+            .border(1.dp, (accentBorder ?: palette.borderSubtle).copy(alpha = 0.75f), shape)
     }
     return this
         .drawBehind {
@@ -100,17 +100,17 @@ fun Modifier.neuRaised(
             val offsetPx = elevation.toPx()
             val cr = CornerRadius(radiusPx, radiusPx)
 
-            // Bottom-Right deep shadow
+            // Bottom-Right soft matte shadow
             drawRoundRect(
-                color = palette.darkShadow.copy(alpha = if (palette.isDark) 0.72f else 0.55f),
-                topLeft = Offset(offsetPx * 0.75f, offsetPx * 0.75f),
+                color = palette.darkShadow.copy(alpha = if (palette.isDark) 0.58f else 0.45f),
+                topLeft = Offset(offsetPx * 0.7f, offsetPx * 0.7f),
                 size = size,
                 cornerRadius = cr
             )
-            // Top-Left warm light highlight
+            // Top-Left warm low-glare highlight
             drawRoundRect(
-                color = palette.lightShadow.copy(alpha = if (palette.isDark) 0.55f else 0.85f),
-                topLeft = Offset(-offsetPx * 0.55f, -offsetPx * 0.55f),
+                color = palette.lightShadow.copy(alpha = if (palette.isDark) 0.42f else 0.68f),
+                topLeft = Offset(-offsetPx * 0.5f, -offsetPx * 0.5f),
                 size = size,
                 cornerRadius = cr
             )
@@ -128,12 +128,12 @@ fun Modifier.neuRaised(
                 size = size,
                 cornerRadius = cr
             )
-            // Crisp specular edge highlight
+            // Soft matte edge highlight (reduced glare for eye comfort)
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        accentBorder ?: palette.lightShadow.copy(alpha = 0.8f),
-                        accentBorder?.copy(alpha = 0.35f) ?: palette.darkShadow.copy(alpha = 0.4f)
+                        accentBorder?.copy(alpha = 0.75f) ?: palette.lightShadow.copy(alpha = 0.62f),
+                        accentBorder?.copy(alpha = 0.28f) ?: palette.darkShadow.copy(alpha = 0.32f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -141,7 +141,7 @@ fun Modifier.neuRaised(
                 topLeft = Offset.Zero,
                 size = size,
                 cornerRadius = cr,
-                style = Stroke(width = 1.2.dp.toPx())
+                style = Stroke(width = 1.1.dp.toPx())
             )
         }
         .clip(shape)
@@ -163,14 +163,14 @@ fun Modifier.neuPressed(
         return this
             .clip(shape)
             .background(wellColor, shape)
-            .border(1.dp, accentBorder ?: palette.borderSubtle, shape)
+            .border(1.dp, (accentBorder ?: palette.borderSubtle).copy(alpha = 0.75f), shape)
     }
     return this
         .clip(shape)
         .drawBehind {
             val radiusPx = cornerRadius.toPx()
             val cr = CornerRadius(radiusPx, radiusPx)
-            val strokePx = 2.2.dp.toPx()
+            val strokePx = 1.8.dp.toPx()
 
             drawRoundRect(
                 color = wellColor,
@@ -178,12 +178,12 @@ fun Modifier.neuPressed(
                 size = size,
                 cornerRadius = cr
             )
-            // Inner shadow gradient (top-left dark -> bottom-right light)
+            // Soft inner shadow gradient (top-left dark -> bottom-right warm matte highlight)
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        palette.darkShadow.copy(alpha = if (palette.isDark) 0.85f else 0.65f),
-                        accentBorder ?: palette.lightShadow.copy(alpha = if (palette.isDark) 0.5f else 0.85f)
+                        palette.darkShadow.copy(alpha = if (palette.isDark) 0.72f else 0.52f),
+                        accentBorder?.copy(alpha = 0.75f) ?: palette.lightShadow.copy(alpha = if (palette.isDark) 0.42f else 0.68f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)

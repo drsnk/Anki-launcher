@@ -21,6 +21,25 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
     fun observeFlashcards(): Flow<List<AnkiFlashcard>> =
         dao.observeFlashcards().map { list -> list.map { it.toDomain() } }
 
+    suspend fun getAllFlashcardsOnce(): List<AnkiFlashcard> =
+        dao.getAllFlashcardsOnce().map { it.toDomain() }
+
+    suspend fun getProfileOnce(): LauncherProfile? =
+        dao.getProfileOnce()?.toDomain()
+
+    suspend fun upsertImportedFlashcards(cards: List<AnkiFlashcard>): Result<Unit> {
+        return try {
+            if (cards.isNotEmpty()) {
+                dao.upsertFlashcards(cards.map { AnkiFlashcardEntity.fromDomain(it) })
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun ensureProfileInitialized(): Result<Unit> {
         return try {
             val existing = dao.getProfileOnce()
@@ -36,7 +55,8 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                         dailyGoal = 20L,
                         reviewedToday = 0L,
                         streakDays = 1L,
-                        lastReviewDate = today
+                        lastReviewDate = today,
+                        adaptiveCardSizeMode = AdaptiveCardSizeMode.AUTO_FIT.name
                     )
                 )
             }
@@ -53,6 +73,12 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
             val count = dao.getFlashcardCount()
             if (count == 0) {
                 seedStarterCardsInternal()
+            } else {
+                // Ensure the new Image Occlusion & Side-Specific visual starter cards exist on upgraded DBs
+                val occlusionSeed = dao.getFlashcardById("starter_card_1")
+                if (occlusionSeed != null && occlusionSeed.frontImagePath.isBlank()) {
+                    seedStarterCardsInternal()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -91,7 +117,11 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                 cardState = "NEW",
                 lastRating = "NONE",
                 createdAtMillis = now,
-                updatedAtMillis = now
+                updatedAtMillis = now,
+                frontImagePath = seed.frontImagePath,
+                backImagePath = seed.backImagePath,
+                imageSideMode = seed.imageSideMode,
+                occlusionRectsJson = seed.occlusionRectsJson
             )
         }
         dao.upsertFlashcards(entities)
@@ -103,18 +133,19 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
         themeMode: String,
         batteryEcoMode: Boolean,
         dockPackages: List<String>,
-        dailyGoal: Long
+        dailyGoal: Long,
+        adaptiveCardSizeMode: String? = null
     ): Result<Unit> {
         return try {
             val safeDock = if (dockPosition == "LEFT") "LEFT" else "RIGHT"
-            val safeTheme = when (themeMode) {
-                "WARM_STONE", "OLED_ECO", "SAGE_DARK" -> themeMode
-                else -> "SAGE_DARK"
-            }
+            val safeTheme = com.example.ui.theme.CustomThemeColors.parse(themeMode).serialize()
             val safePackages = dockPackages.filter { it.isNotBlank() && it.length <= 120 }.take(8)
             val safeGoal = dailyGoal.coerceIn(1L, 500L)
 
             val existing = dao.getProfileOnce() ?: LauncherProfileEntity(lastReviewDate = todayIsoString())
+            val safeSizeMode = adaptiveCardSizeMode?.let { AdaptiveCardSizeMode.fromRaw(it).name }
+                ?: existing.adaptiveCardSizeMode
+
             dao.upsertProfile(
                 existing.copy(
                     dockPosition = safeDock,
@@ -122,7 +153,8 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                     themeMode = safeTheme,
                     batteryEcoMode = batteryEcoMode,
                     dockPackagesCsv = safePackages.joinToString(","),
-                    dailyGoal = safeGoal
+                    dailyGoal = safeGoal,
+                    adaptiveCardSizeMode = safeSizeMode
                 )
             )
             Result.success(Unit)
@@ -158,7 +190,11 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                 cardState = sm2.cardState,
                 lastRating = sm2.lastRating,
                 createdAtMillis = existingCard?.createdAtMillis ?: card.createdAtMillis,
-                updatedAtMillis = now
+                updatedAtMillis = now,
+                frontImagePath = existingCard?.frontImagePath ?: card.frontImagePath,
+                backImagePath = existingCard?.backImagePath ?: card.backImagePath,
+                imageSideMode = existingCard?.imageSideMode ?: card.imageSideMode,
+                occlusionRectsJson = existingCard?.occlusionRectsJson ?: card.occlusionRectsJson
             )
             dao.upsertFlashcard(updatedEntity)
 
@@ -197,7 +233,11 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
         front: String,
         back: String,
         hint: String,
-        tags: List<String>
+        tags: List<String>,
+        frontImagePath: String = "",
+        backImagePath: String = "",
+        imageSideMode: String = CardImageSideMode.SIDE_SPECIFIC.name,
+        occlusionRectsJson: String = ""
     ): Result<Unit> {
         return try {
             val cleanDeck = deckName.trim().ifBlank { "General" }.take(60)
@@ -225,7 +265,11 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                     cardState = "NEW",
                     lastRating = "NONE",
                     createdAtMillis = now,
-                    updatedAtMillis = now
+                    updatedAtMillis = now,
+                    frontImagePath = frontImagePath.trim(),
+                    backImagePath = backImagePath.trim(),
+                    imageSideMode = CardImageSideMode.fromRaw(imageSideMode).name,
+                    occlusionRectsJson = occlusionRectsJson.trim()
                 )
             )
             Result.success(Unit)
@@ -242,7 +286,11 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
         front: String,
         back: String,
         hint: String,
-        tags: List<String>
+        tags: List<String>,
+        frontImagePath: String = "",
+        backImagePath: String = "",
+        imageSideMode: String = CardImageSideMode.SIDE_SPECIFIC.name,
+        occlusionRectsJson: String = ""
     ): Result<Unit> {
         return try {
             require(cardId.isNotBlank()) { "Card ID must not be blank" }
@@ -263,7 +311,11 @@ class NeuAnkiRepository(private val dao: NeuAnkiDao) {
                     back = cleanBack,
                     hint = cleanHint,
                     tagsCsv = cleanTags.joinToString(","),
-                    updatedAtMillis = System.currentTimeMillis()
+                    updatedAtMillis = System.currentTimeMillis(),
+                    frontImagePath = frontImagePath.trim(),
+                    backImagePath = backImagePath.trim(),
+                    imageSideMode = CardImageSideMode.fromRaw(imageSideMode).name,
+                    occlusionRectsJson = occlusionRectsJson.trim()
                 )
             )
             Result.success(Unit)

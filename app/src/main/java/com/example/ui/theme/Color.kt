@@ -2,16 +2,159 @@ package com.example.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-enum class NeuThemeMode(val label: String, val subtitle: String) {
-    SAGE_DARK("Forest Sage", "Low-blue-light dark sage for eye comfort"),
-    WARM_STONE("Warm E-Stone", "Daylight paper-stone with zero glare"),
-    OLED_ECO("OLED Obsidian", "Deep obsidian for maximum battery life")
+/**
+ * User-selectable theme colors specification.
+ * Serialized into `LauncherProfile.themeMode` as `"CUSTOM:#BG,#PRI,#SEC,#TXT"` so the user
+ * has complete control over their launcher & Anki study colors without unwanted preset themes.
+ */
+@Immutable
+data class CustomThemeColors(
+    val backgroundHex: String = "#1B211E",
+    val primaryHex: String = "#72A382",
+    val secondaryHex: String = "#C79663",
+    val textHex: String = "#D7E0DA"
+) {
+    fun serialize(): String =
+        "CUSTOM:${normalizeHex(backgroundHex)},${normalizeHex(primaryHex)},${normalizeHex(secondaryHex)},${normalizeHex(textHex)}"
+
+    companion object {
+        val Default = CustomThemeColors()
+
+        fun parse(raw: String?): CustomThemeColors {
+            if (raw.isNullOrBlank()) return Default
+            if (raw.startsWith("CUSTOM:", ignoreCase = true)) {
+                val parts = raw.substringAfter(":").split(",")
+                if (parts.size >= 4) {
+                    return CustomThemeColors(
+                        backgroundHex = normalizeHex(parts[0], Default.backgroundHex),
+                        primaryHex = normalizeHex(parts[1], Default.primaryHex),
+                        secondaryHex = normalizeHex(parts[2], Default.secondaryHex),
+                        textHex = normalizeHex(parts[3], Default.textHex)
+                    )
+                }
+            }
+            // Migrate any legacy string gracefully to user-customizable colors
+            return when (raw) {
+                "WARM_STONE" -> CustomThemeColors(
+                    backgroundHex = "#DDD5C7",
+                    primaryHex = "#8F5B3C",
+                    secondaryHex = "#56735E",
+                    textHex = "#2B2620"
+                )
+                "AMBER_NIGHT" -> CustomThemeColors(
+                    backgroundHex = "#1C1713",
+                    primaryHex = "#D19248",
+                    secondaryHex = "#8E9E71",
+                    textHex = "#DFD2C3"
+                )
+                "NORDIC_DUSK" -> CustomThemeColors(
+                    backgroundHex = "#1C2127",
+                    primaryHex = "#6B99B8",
+                    secondaryHex = "#A388B5",
+                    textHex = "#D4DCE4"
+                )
+                "OLED_ECO" -> CustomThemeColors(
+                    backgroundHex = "#121110",
+                    primaryHex = "#B59A73",
+                    secondaryHex = "#A87765",
+                    textHex = "#D4CEC4"
+                )
+                else -> Default
+            }
+        }
+
+        fun normalizeHex(input: String, fallback: String = "#72A382"): String {
+            val cleaned = input.trim().removePrefix("#").uppercase()
+            val validHex = cleaned.length == 6 && cleaned.all { it in '0'..'9' || it in 'A'..'F' }
+            return if (validHex) "#$cleaned" else fallback
+        }
+
+        fun hexToColor(hex: String, fallback: Color = Color(0xFF72A382)): Color {
+            val norm = normalizeHex(hex, "")
+            if (norm.length != 7) return fallback
+            return try {
+                val rgb = norm.substring(1).toLong(16)
+                val r = ((rgb shr 16) and 0xFF).toInt()
+                val g = ((rgb shr 8) and 0xFF).toInt()
+                val b = (rgb and 0xFF).toInt()
+                Color(r, g, b)
+            } catch (_: Exception) {
+                fallback
+            }
+        }
+
+        fun colorToHex(color: Color): String {
+            val r = (color.red * 255f).roundToInt().coerceIn(0, 255)
+            val g = (color.green * 255f).roundToInt().coerceIn(0, 255)
+            val b = (color.blue * 255f).roundToInt().coerceIn(0, 255)
+            return String.format("#%02X%02X%02X", r, g, b)
+        }
+    }
+}
+
+data class ColorSwatchOption(
+    val name: String,
+    val hex: String
+)
+
+object ThemeColorSwatches {
+    val backgroundSwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Moss Dark", "#1B211E"),
+        ColorSwatchOption("Obsidian", "#111214"),
+        ColorSwatchOption("Warm Umber", "#1C1713"),
+        ColorSwatchOption("Fjord Slate", "#1A2028"),
+        ColorSwatchOption("Plum Night", "#201A24"),
+        ColorSwatchOption("Deep Pine", "#14201B"),
+        ColorSwatchOption("Warm E-Paper", "#DDD5C7"),
+        ColorSwatchOption("Soft Linen", "#E7E2D8"),
+        ColorSwatchOption("Sage Paper", "#D5DDD6"),
+        ColorSwatchOption("Mist Stone", "#D8DEE4")
+    )
+
+    val primarySwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Eucalyptus", "#72A382"),
+        ColorSwatchOption("Amber Gold", "#D19248"),
+        ColorSwatchOption("Fjord Blue", "#6B99B8"),
+        ColorSwatchOption("Terracotta", "#C46D5E"),
+        ColorSwatchOption("Lavender", "#9E84B8"),
+        ColorSwatchOption("Seafoam Teal", "#5EA39A"),
+        ColorSwatchOption("Warm Flax", "#B89B72"),
+        ColorSwatchOption("Rose Copper", "#BF7381"),
+        ColorSwatchOption("Espresso Ink", "#8F5B3C"),
+        ColorSwatchOption("Soft Ivory", "#D8D2C5")
+    )
+
+    val secondarySwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Warm Ochre", "#C79663"),
+        ColorSwatchOption("Sage Leaf", "#82A67C"),
+        ColorSwatchOption("Aurora Violet", "#A388B5"),
+        ColorSwatchOption("Glacier Cyan", "#6FA3B5"),
+        ColorSwatchOption("Coral Clay", "#C77567"),
+        ColorSwatchOption("Honey Bronze", "#BA8C52"),
+        ColorSwatchOption("Forest Stamp", "#56735E"),
+        ColorSwatchOption("Warm Rose", "#B87A88")
+    )
+
+    val textSwatches: List<ColorSwatchOption> = listOf(
+        ColorSwatchOption("Sage Cream", "#D7E0DA"),
+        ColorSwatchOption("Warm Flax", "#DFD2C3"),
+        ColorSwatchOption("Glacier Mist", "#D4DCE4"),
+        ColorSwatchOption("Soft Linen", "#EAE4D8"),
+        ColorSwatchOption("Dimmed Sand", "#B8B0A4"),
+        ColorSwatchOption("Espresso Ink", "#2B2620"),
+        ColorSwatchOption("Charcoal Ink", "#1F2421"),
+        ColorSwatchOption("Deep Slate", "#212830")
+    )
 }
 
 @Immutable
 data class NeuPalette(
-    val mode: NeuThemeMode,
+    val specKey: String,
+    val customColors: CustomThemeColors,
     val background: Color,
     val surface: Color,
     val surfaceRecessed: Color,
@@ -28,74 +171,128 @@ data class NeuPalette(
     val hardColor: Color,
     val goodColor: Color,
     val easyColor: Color,
+    val iconFilterDark: Color,
+    val iconFilterLight: Color,
     val isDark: Boolean
 )
 
-val SageDarkPalette = NeuPalette(
-    mode = NeuThemeMode.SAGE_DARK,
-    background = Color(0xFF1E2522),
-    surface = Color(0xFF232B27),
-    surfaceRecessed = Color(0xFF181E1B),
-    lightShadow = Color(0xFF2E3833),
-    darkShadow = Color(0xFF111614),
-    primary = Color(0xFF7DA98C),
-    secondary = Color(0xFFD8A46B),
-    tertiary = Color(0xFF78A3B2),
-    textPrimary = Color(0xFFE7EFEA),
-    textSecondary = Color(0xFFAAB8B0),
-    textMuted = Color(0xFF6E7D75),
-    borderSubtle = Color(0xFF333F3A),
-    againColor = Color(0xFFD9776C),
-    hardColor = Color(0xFFD8A46B),
-    goodColor = Color(0xFF7DA98C),
-    easyColor = Color(0xFF78A3B2),
-    isDark = true
-)
-
-val WarmStonePalette = NeuPalette(
-    mode = NeuThemeMode.WARM_STONE,
-    background = Color(0xFFE4DFD7),
-    surface = Color(0xFFE9E4DC),
-    surfaceRecessed = Color(0xFFD8D2C8),
-    lightShadow = Color(0xFFF7F4EE),
-    darkShadow = Color(0xFFC2BCB2),
-    primary = Color(0xFF476E58),
-    secondary = Color(0xFFB86B43),
-    tertiary = Color(0xFF3F6A78),
-    textPrimary = Color(0xFF232A26),
-    textSecondary = Color(0xFF525D57),
-    textMuted = Color(0xFF7B857F),
-    borderSubtle = Color(0xFFD0C9BE),
-    againColor = Color(0xFFB84A3E),
-    hardColor = Color(0xFFB86B43),
-    goodColor = Color(0xFF476E58),
-    easyColor = Color(0xFF3F6A78),
-    isDark = false
-)
-
-val OledEcoPalette = NeuPalette(
-    mode = NeuThemeMode.OLED_ECO,
-    background = Color(0xFF0E1210),
-    surface = Color(0xFF141A17),
-    surfaceRecessed = Color(0xFF090C0B),
-    lightShadow = Color(0xFF1E2622),
-    darkShadow = Color(0xFF050706),
-    primary = Color(0xFF669E80),
-    secondary = Color(0xFFC6925A),
-    tertiary = Color(0xFF648F9E),
-    textPrimary = Color(0xFFDCE5DF),
-    textSecondary = Color(0xFF93A39A),
-    textMuted = Color(0xFF5A6860),
-    borderSubtle = Color(0xFF232D28),
-    againColor = Color(0xFFC96B60),
-    hardColor = Color(0xFFC6925A),
-    goodColor = Color(0xFF669E80),
-    easyColor = Color(0xFF648F9E),
-    isDark = true
-)
-
-fun paletteForMode(modeName: String): NeuPalette = when (modeName) {
-    NeuThemeMode.WARM_STONE.name -> WarmStonePalette
-    NeuThemeMode.OLED_ECO.name -> OledEcoPalette
-    else -> SageDarkPalette
+private fun blendColors(c1: Color, c2: Color, ratioC2: Float): Color {
+    val t = ratioC2.coerceIn(0f, 1f)
+    val inv = 1f - t
+    return Color(
+        red = (c1.red * inv + c2.red * t).coerceIn(0f, 1f),
+        green = (c1.green * inv + c2.green * t).coerceIn(0f, 1f),
+        blue = (c1.blue * inv + c2.blue * t).coerceIn(0f, 1f),
+        alpha = 1f
+    )
 }
+
+private fun shiftLuminance(color: Color, delta: Float): Color {
+    return Color(
+        red = (color.red + delta).coerceIn(0f, 1f),
+        green = (color.green + delta).coerceIn(0f, 1f),
+        blue = (color.blue + delta).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+}
+
+private fun relativeLuminance(color: Color): Float =
+    0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+
+/**
+ * Dynamically builds a complete neuromorphic palette where every surface, bevel shadow,
+ * text hierarchy, SM-2 rating button, and app-icon duotone color filter respects the user's
+ * selected theme colors.
+ */
+fun buildCustomNeuPalette(custom: CustomThemeColors): NeuPalette {
+    val bg = CustomThemeColors.hexToColor(custom.backgroundHex, Color(0xFF1B211E))
+    val pri = CustomThemeColors.hexToColor(custom.primaryHex, Color(0xFF72A382))
+    val sec = CustomThemeColors.hexToColor(custom.secondaryHex, Color(0xFFC79663))
+    val rawText = CustomThemeColors.hexToColor(custom.textHex, Color(0xFFD7E0DA))
+
+    val isDark = relativeLuminance(bg) < 0.48f
+
+    // Ensure text remains legible if user switches from dark to light background without changing text swatch
+    val textLum = relativeLuminance(rawText)
+    val effectiveTextPrimary = when {
+        isDark && textLum < 0.35f -> blendColors(rawText, Color(0xFFE6E1D8), 0.78f)
+        !isDark && textLum > 0.65f -> blendColors(rawText, Color(0xFF24201C), 0.78f)
+        else -> rawText
+    }
+
+    val surface = if (isDark) {
+        blendColors(shiftLuminance(bg, 0.032f), pri, 0.04f)
+    } else {
+        blendColors(shiftLuminance(bg, 0.035f), pri, 0.03f)
+    }
+
+    val surfaceRecessed = if (isDark) {
+        shiftLuminance(bg, -0.035f)
+    } else {
+        shiftLuminance(bg, -0.055f)
+    }
+
+    val lightShadow = if (isDark) {
+        blendColors(shiftLuminance(bg, 0.075f), pri, 0.08f)
+    } else {
+        shiftLuminance(bg, 0.085f)
+    }
+
+    val darkShadow = if (isDark) {
+        shiftLuminance(bg, -0.07f)
+    } else {
+        shiftLuminance(bg, -0.14f)
+    }
+
+    val tertiary = blendColors(pri, sec, 0.5f)
+    val textSecondary = blendColors(effectiveTextPrimary, bg, 0.34f)
+    val textMuted = blendColors(effectiveTextPrimary, bg, 0.56f)
+    val borderSubtle = blendColors(surface, pri, 0.22f)
+
+    // SM-2 rating colors derived harmoniously from the user's primary & secondary theme colors
+    val againColor = blendColors(sec, Color(0xFFC95B50), 0.58f)
+    val hardColor = sec
+    val goodColor = pri
+    val easyColor = tertiary
+
+    // App Icon Duotone Filter colors strictly derived from the user's selected theme colors
+    val iconFilterDark = if (isDark) {
+        blendColors(surfaceRecessed, pri, 0.25f)
+    } else {
+        blendColors(pri, effectiveTextPrimary, 0.32f)
+    }
+    val iconFilterLight = if (isDark) {
+        blendColors(pri, effectiveTextPrimary, 0.28f)
+    } else {
+        blendColors(bg, pri, 0.22f)
+    }
+
+    return NeuPalette(
+        specKey = custom.serialize(),
+        customColors = custom,
+        background = bg,
+        surface = surface,
+        surfaceRecessed = surfaceRecessed,
+        lightShadow = lightShadow,
+        darkShadow = darkShadow,
+        primary = pri,
+        secondary = sec,
+        tertiary = tertiary,
+        textPrimary = effectiveTextPrimary,
+        textSecondary = textSecondary,
+        textMuted = textMuted,
+        borderSubtle = borderSubtle,
+        againColor = againColor,
+        hardColor = hardColor,
+        goodColor = goodColor,
+        easyColor = easyColor,
+        iconFilterDark = iconFilterDark,
+        iconFilterLight = iconFilterLight,
+        isDark = isDark
+    )
+}
+
+val DefaultNeuPalette: NeuPalette = buildCustomNeuPalette(CustomThemeColors.Default)
+
+fun paletteForMode(modeSpec: String?): NeuPalette =
+    buildCustomNeuPalette(CustomThemeColors.parse(modeSpec))
