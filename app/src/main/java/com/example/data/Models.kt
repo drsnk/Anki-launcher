@@ -305,6 +305,22 @@ enum class IconPaddingPreset(
     CLASSIC("Classic (10dp)", "10dp", 10);
 }
 
+enum class AppDrawerViewMode(
+    val code: String,
+    val label: String,
+    val shortBadge: String
+) {
+    LIST("LIST", "List View", "LIST"),
+    ICONS("ICONS", "Icons Grid", "ICONS");
+
+    companion object {
+        fun fromCode(raw: String?): AppDrawerViewMode =
+            entries.firstOrNull {
+                it.code.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: LIST
+    }
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

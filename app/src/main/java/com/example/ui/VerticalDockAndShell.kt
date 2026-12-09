@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.TouchApp
@@ -116,6 +117,7 @@ import com.example.data.LauncherProfile
 import com.example.data.SystemBarTileCategory
 import com.example.data.SystemStatusBarHelper
 import com.example.data.UiState
+import com.example.data.UnifiedSearchIndexPlugin
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalBatteryEcoMode
 import com.example.ui.theme.LocalNeuPalette
@@ -161,6 +163,13 @@ fun LauncherRootShell(
     val iconPaddingDp by DeviceLauncherHelper.iconPaddingDp.collectAsStateWithLifecycle()
     val dockShapeStyle by DeviceLauncherHelper.dockShapeStyle.collectAsStateWithLifecycle()
     val syncShapeToQuickLaunch by DeviceLauncherHelper.syncShapeToQuickLaunch.collectAsStateWithLifecycle()
+    val appDrawerViewMode by DeviceLauncherHelper.appDrawerViewMode.collectAsStateWithLifecycle()
+
+    val isSearchPluginEnabled by UnifiedSearchIndexPlugin.isPluginEnabled.collectAsStateWithLifecycle()
+    val isFileIndexingEnabled by UnifiedSearchIndexPlugin.isFileIndexingEnabled.collectAsStateWithLifecycle()
+    val isSearchIndexing by UnifiedSearchIndexPlugin.isIndexing.collectAsStateWithLifecycle()
+    val unifiedSearchIndex by UnifiedSearchIndexPlugin.unifiedIndex.collectAsStateWithLifecycle()
+    val linkedSafTreeUris by UnifiedSearchIndexPlugin.linkedSafTreeUris.collectAsStateWithLifecycle()
 
     val mobile5GMode by SystemStatusBarHelper.mobile5GMode.collectAsStateWithLifecycle()
     val isTorchOn by SystemStatusBarHelper.isTorchOn.collectAsStateWithLifecycle()
@@ -248,6 +257,7 @@ fun LauncherRootShell(
     DisposableEffect(lifecycleOwner, context) {
         SystemStatusBarHelper.ensureInitialized(context)
         DeviceLauncherHelper.ensureInitialized(context)
+        UnifiedSearchIndexPlugin.ensureInitialized(context)
         val unregisterPassiveStatusReceiver = SystemStatusBarHelper.registerPassiveStatusBroadcastReceiver(
             context = context,
             onBatteryChanged = { updatedBattery ->
@@ -284,29 +294,10 @@ fun LauncherRootShell(
         }
     }
 
-    val sortedAllApps = remember(allApps) {
-        allApps.sortedBy { it.label.trim().lowercase() }
-    }
-
-    val availableAlphabetLetters = remember(sortedAllApps) {
-        val letters = sortedAllApps.map { app ->
-            val first = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
-            if (first in 'A'..'Z') first else '#'
-        }.distinct().sorted()
-        letters.ifEmpty { listOf('A') }
-    }
-
     var isAnkiStudioOpen by remember { mutableStateOf(false) }
     var isAlphabetBrowserOpen by remember { mutableStateOf(false) }
+    var autoFocusDrawerSearch by remember { mutableStateOf(false) }
     var isReachabilityActive by remember { mutableStateOf(false) }
-    var snappedAlphabetLetter by remember(availableAlphabetLetters) {
-        mutableStateOf(availableAlphabetLetters.firstOrNull() ?: 'A')
-    }
-    var highlightedAppIndex by remember(sortedAllApps) { mutableStateOf(0) }
-    val highlightedApp = remember(sortedAllApps, highlightedAppIndex) {
-        if (sortedAllApps.isEmpty()) null
-        else sortedAllApps[highlightedAppIndex.coerceIn(0, sortedAllApps.lastIndex)]
-    }
 
     var showHomePillHoldPopover by remember { mutableStateOf(false) }
     var showSettingsModal by remember { mutableStateOf(false) }
@@ -343,24 +334,10 @@ fun LauncherRootShell(
         if (resolved.isNotEmpty()) resolved else allApps.take(5)
     }
 
-    // One-way downward snap per alphabet letter when swiping down on the circular Home button
-    val stepOneAlphabetDown: () -> Unit = {
+    val openAppDrawerAndSearch: (Boolean) -> Unit = { focusSearch ->
         isAnkiStudioOpen = false
-        if (!isAlphabetBrowserOpen) {
-            isAlphabetBrowserOpen = true
-            snappedAlphabetLetter = availableAlphabetLetters.firstOrNull() ?: 'A'
-        } else {
-            val currentIdx = availableAlphabetLetters.indexOf(snappedAlphabetLetter).takeIf { it >= 0 } ?: 0
-            val nextIdx = (currentIdx + 1) % availableAlphabetLetters.size
-            snappedAlphabetLetter = availableAlphabetLetters[nextIdx]
-        }
-        val firstMatchIdx = sortedAllApps.indexOfFirst { app ->
-            val ch = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
-            (if (ch in 'A'..'Z') ch else '#') == snappedAlphabetLetter
-        }
-        if (firstMatchIdx >= 0) {
-            highlightedAppIndex = firstMatchIdx
-        }
+        autoFocusDrawerSearch = focusSearch
+        isAlphabetBrowserOpen = true
     }
 
     // Universal Back Dispatcher integrated into the circular Home button (Double-Tap = Back)
@@ -438,7 +415,6 @@ fun LauncherRootShell(
                         isAnkiStudioOpen = isAnkiStudioOpen,
                         isAlphabetBrowserOpen = isAlphabetBrowserOpen,
                         isReachabilityActive = isReachabilityActive,
-                        snappedAlphabetLetter = snappedAlphabetLetter,
                         dueCardsCount = dueCardsCount,
                         selectedDeck = selectedDeck,
                         pomodoroState = pomodoroState,
@@ -470,10 +446,13 @@ fun LauncherRootShell(
                         onTapHomePill = {
                             isAnkiStudioOpen = false
                             isAlphabetBrowserOpen = false
+                            autoFocusDrawerSearch = false
                             isReachabilityActive = false
                         },
                         onDoubleTapHomePillBack = performUniversalBack,
-                        onSwipeDownHomePillStep = stepOneAlphabetDown,
+                        onSwipeDownHomePillOpenDrawer = {
+                            openAppDrawerAndSearch(false)
+                        },
                         onSwipeInwardHomePillShade = {
                             SystemStatusBarHelper.pullDownSystemNotifications(context) { notice ->
                                 viewModel.showBannerMessage(notice)
@@ -487,6 +466,14 @@ fun LauncherRootShell(
                         },
                         onHoldHomePill = {
                             showHomePillHoldPopover = true
+                        },
+                        onTapSearchBelowHome = {
+                            if (isAlphabetBrowserOpen && autoFocusDrawerSearch) {
+                                isAlphabetBrowserOpen = false
+                                autoFocusDrawerSearch = false
+                            } else {
+                                openAppDrawerAndSearch(true)
+                            }
                         },
                         onOpenPomodoroPopover = { showPomodoroPopover = !showPomodoroPopover },
                         onTogglePomodoroPlayPause = { viewModel.togglePomodoroRunning() },
@@ -521,27 +508,6 @@ fun LauncherRootShell(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Top Strip: Debossed Canvas Clock + Passive BroadcastReceiver Battery Indicator
-                        TopDebossedStatusBarStrip(
-                            clockEpochMillis = currentClockEpochMillis,
-                            batteryTelemetry = passiveBatteryTelemetry,
-                            isExtraDimActive = isExtraDimNightModeOn,
-                            dockShapeStyle = dockShapeStyle,
-                            onPullNotificationShade = {
-                                SystemStatusBarHelper.pullDownSystemNotifications(context) { notice ->
-                                    viewModel.showBannerMessage(notice)
-                                }
-                            },
-                            onToggleExtraDimNightMode = {
-                                SystemStatusBarHelper.toggleExtraDimNightReadingMode(
-                                    context = context,
-                                    launchSystemExtraDimIntent = true
-                                ) { notice ->
-                                    viewModel.showBannerMessage(notice)
-                                }
-                            }
-                        )
-
                         // One-Handed Reachability Top Pull-Down Area (slides upper content down into thumb reach)
                         AnimatedVisibility(
                             visible = isReachabilityActive || animatedReachabilityHeight > 4.dp,
@@ -689,21 +655,50 @@ fun LauncherRootShell(
                                 isAlphabetBrowserOpen -> {
                                     AlphabeticalSnapAppBrowser(
                                         allApps = allApps,
-                                        snappedAlphabetLetter = snappedAlphabetLetter,
-                                        availableLetters = availableAlphabetLetters,
-                                        highlightedAppId = highlightedApp?.id,
+                                        viewMode = appDrawerViewMode,
+                                        autoFocusSearchOnOpen = autoFocusDrawerSearch,
+                                        isSearchPluginEnabled = isSearchPluginEnabled,
+                                        isFileIndexingEnabled = isFileIndexingEnabled,
+                                        isIndexing = isSearchIndexing,
+                                        unifiedSearchIndex = unifiedSearchIndex,
+                                        linkedSafCount = linkedSafTreeUris.size,
                                         iconPaddingDp = iconPaddingDp,
                                         dockShapeStyle = dockShapeStyle,
                                         pinnedIds = normalizedBottomDockItems.toSet(),
                                         quickLaunchIds = quickLaunchItems.map { it.appId }.toSet(),
-                                        onSelectAlphabetLetter = { letter ->
-                                            snappedAlphabetLetter = letter
-                                            val firstIdx = sortedAllApps.indexOfFirst { app ->
-                                                val ch = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
-                                                (if (ch in 'A'..'Z') ch else '#') == letter
+                                        onToggleViewMode = {
+                                            DeviceLauncherHelper.toggleAppDrawerViewMode(context)
+                                        },
+                                        onSelectViewMode = { mode ->
+                                            DeviceLauncherHelper.setAppDrawerViewMode(context, mode)
+                                        },
+                                        onToggleSearchPlugin = { enabled ->
+                                            UnifiedSearchIndexPlugin.setPluginEnabled(context, enabled) { notice ->
+                                                viewModel.showBannerMessage(notice)
                                             }
-                                            if (firstIdx >= 0) {
-                                                highlightedAppIndex = firstIdx
+                                        },
+                                        onToggleFileIndexing = { enabled ->
+                                            UnifiedSearchIndexPlugin.setFileIndexingEnabled(context, enabled) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
+                                        onLinkSafFolderUri = { treeUri ->
+                                            UnifiedSearchIndexPlugin.addSafDirectoryTree(context, treeUri) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
+                                        onLinkSafDocumentUri = { docUri ->
+                                            UnifiedSearchIndexPlugin.addSafDocumentUri(context, docUri) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
+                                        onRefreshSearchIndex = {
+                                            UnifiedSearchIndexPlugin.refreshIndexAsync(context)
+                                            viewModel.showBannerMessage("Refreshing PackageManager + MediaStore + SAF search index")
+                                        },
+                                        onOpenSearchEntry = { entry ->
+                                            UnifiedSearchIndexPlugin.openSearchEntry(context, entry) { notice ->
+                                                viewModel.showBannerMessage(notice)
                                             }
                                         },
                                         onLaunchApp = { app ->
@@ -715,7 +710,10 @@ fun LauncherRootShell(
                                         onToggleQuickLaunch = { appId ->
                                             DeviceLauncherHelper.toggleAppInQuickLaunch(context, appId)
                                         },
-                                        onBackToHome = { isAlphabetBrowserOpen = false }
+                                        onBackToHome = {
+                                            isAlphabetBrowserOpen = false
+                                            autoFocusDrawerSearch = false
+                                        }
                                     )
                                 }
 
@@ -725,11 +723,18 @@ fun LauncherRootShell(
                                         allApps = allApps,
                                         quickLaunchItems = quickLaunchItems,
                                         quickLaunchGridMode = quickLaunchGridMode,
+                                        clockEpochMillis = currentClockEpochMillis,
+                                        batteryTelemetry = passiveBatteryTelemetry,
                                         iconPaddingDp = iconPaddingDp,
                                         dockShapeStyle = dockShapeStyle,
                                         syncShapeToQuickLaunch = syncShapeToQuickLaunch,
                                         statusBarTelemetry = statusBarTelemetry,
                                         systemBarTiles = systemBarTiles,
+                                        onPullNotificationShade = {
+                                            SystemStatusBarHelper.pullDownSystemNotifications(context) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
                                         onQuickLaunchSystemTile = { category ->
                                             val needsNotifPerm = category == SystemBarTileCategory.NOTIFICATION_HISTORY
                                             runWithInteractionPermission(needsNotifPerm) {
@@ -783,32 +788,6 @@ fun LauncherRootShell(
                                 }
                             }
                         }
-
-                        // Bottom Navigation Buttons Bar in the One-Handed Thumb Zone
-                        BottomNavigationButtonsBar(
-                            isHomeActive = !isAnkiStudioOpen && !isAlphabetBrowserOpen,
-                            isAlphabetBrowserOpen = isAlphabetBrowserOpen,
-                            isAnkiStudioOpen = isAnkiStudioOpen,
-                            dueCardsCount = dueCardsCount,
-                            dockShapeStyle = dockShapeStyle,
-                            onBackClick = performUniversalBack,
-                            onHomeClick = {
-                                isAnkiStudioOpen = false
-                                isAlphabetBrowserOpen = false
-                                isReachabilityActive = false
-                            },
-                            onAppsClick = {
-                                isAnkiStudioOpen = false
-                                isAlphabetBrowserOpen = !isAlphabetBrowserOpen
-                            },
-                            onAnkiClick = {
-                                isAlphabetBrowserOpen = false
-                                isAnkiStudioOpen = !isAnkiStudioOpen
-                            },
-                            onRecentsClick = {
-                                showHomePillHoldPopover = true
-                            }
-                        )
                     }
                 }
 
@@ -821,7 +800,6 @@ fun LauncherRootShell(
                         isAnkiStudioOpen = isAnkiStudioOpen,
                         isAlphabetBrowserOpen = isAlphabetBrowserOpen,
                         isReachabilityActive = isReachabilityActive,
-                        snappedAlphabetLetter = snappedAlphabetLetter,
                         dueCardsCount = dueCardsCount,
                         selectedDeck = selectedDeck,
                         pomodoroState = pomodoroState,
@@ -853,10 +831,13 @@ fun LauncherRootShell(
                         onTapHomePill = {
                             isAnkiStudioOpen = false
                             isAlphabetBrowserOpen = false
+                            autoFocusDrawerSearch = false
                             isReachabilityActive = false
                         },
                         onDoubleTapHomePillBack = performUniversalBack,
-                        onSwipeDownHomePillStep = stepOneAlphabetDown,
+                        onSwipeDownHomePillOpenDrawer = {
+                            openAppDrawerAndSearch(false)
+                        },
                         onSwipeInwardHomePillShade = {
                             SystemStatusBarHelper.pullDownSystemNotifications(context) { notice ->
                                 viewModel.showBannerMessage(notice)
@@ -870,6 +851,14 @@ fun LauncherRootShell(
                         },
                         onHoldHomePill = {
                             showHomePillHoldPopover = true
+                        },
+                        onTapSearchBelowHome = {
+                            if (isAlphabetBrowserOpen && autoFocusDrawerSearch) {
+                                isAlphabetBrowserOpen = false
+                                autoFocusDrawerSearch = false
+                            } else {
+                                openAppDrawerAndSearch(true)
+                            }
                         },
                         onOpenPomodoroPopover = { showPomodoroPopover = !showPomodoroPopover },
                         onTogglePomodoroPlayPause = { viewModel.togglePomodoroRunning() },
@@ -1210,7 +1199,6 @@ private fun VerticalDockColumn(
     isAnkiStudioOpen: Boolean,
     isAlphabetBrowserOpen: Boolean,
     isReachabilityActive: Boolean,
-    snappedAlphabetLetter: Char,
     dueCardsCount: Int,
     selectedDeck: String,
     pomodoroState: PomodoroState,
@@ -1225,10 +1213,11 @@ private fun VerticalDockColumn(
     onMoveAnkiDockButton: (String, Int) -> Unit,
     onTapHomePill: () -> Unit,
     onDoubleTapHomePillBack: () -> Unit,
-    onSwipeDownHomePillStep: () -> Unit,
+    onSwipeDownHomePillOpenDrawer: () -> Unit,
     onSwipeInwardHomePillShade: () -> Unit,
     onSwipeUpHomePillReachability: () -> Unit,
     onHoldHomePill: () -> Unit,
+    onTapSearchBelowHome: () -> Unit,
     onOpenPomodoroPopover: () -> Unit,
     onTogglePomodoroPlayPause: () -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
@@ -1315,13 +1304,20 @@ private fun VerticalDockColumn(
                 isHomeActive = !isAnkiStudioOpen && !isAlphabetBrowserOpen,
                 isAlphabetBrowserOpen = isAlphabetBrowserOpen,
                 isReachabilityActive = isReachabilityActive,
-                snappedAlphabetLetter = snappedAlphabetLetter,
                 onTapHome = onTapHomePill,
                 onDoubleTapBack = onDoubleTapHomePillBack,
-                onSwipeDownAlphabetStep = onSwipeDownHomePillStep,
+                onSwipeDownOpenDrawer = onSwipeDownHomePillOpenDrawer,
                 onSwipeInwardPullShade = onSwipeInwardHomePillShade,
                 onSwipeUpToggleReachability = onSwipeUpHomePillReachability,
                 onHoldHomeOptions = onHoldHomePill
+            )
+
+            // 2B. SEARCH ICON BUTTON RIGHT BELOW THE HOME BUTTON
+            DockSearchButton(
+                condensed = condensedThumbDock,
+                dockShapeStyle = dockShapeStyle,
+                isActive = isAlphabetBrowserOpen,
+                onClick = onTapSearchBelowHome
             )
 
             // 3. BOTTOM CLUSTER: Responsive-Size Vertical Dock
@@ -1375,6 +1371,58 @@ private fun VerticalDockColumn(
                 modifier = Modifier.size(if (condensedThumbDock) 12.dp else 13.dp)
             )
         }
+    }
+}
+
+/**
+ * Dedicated Search Icon Button located directly below the circular Home button in the vertical dock.
+ * Opens the App Drawer & Unified Search index (PackageManager + MediaStore + SAF) and focuses the search bar.
+ */
+@Composable
+private fun DockSearchButton(
+    condensed: Boolean,
+    dockShapeStyle: DockShapeStyle,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalNeuPalette.current
+    val ecoMode = LocalBatteryEcoMode.current
+    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val btnSize = if (condensed) 42.dp else 46.dp
+    val cornerRadius = if (isCircular) btnSize / 2f else 6.dp
+
+    val buttonMod = if (isActive) {
+        Modifier.neuPressed(
+            palette = palette,
+            cornerRadius = cornerRadius,
+            ecoMode = ecoMode,
+            accentBorder = palette.primary
+        )
+    } else {
+        Modifier.neuRaised(
+            palette = palette,
+            cornerRadius = cornerRadius,
+            elevation = 4.dp,
+            ecoMode = ecoMode,
+            accentBorder = palette.borderSubtle.copy(alpha = 0.6f)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(btnSize)
+            .minimumInteractiveComponentSize()
+            .then(buttonMod)
+            .clickable(onClick = onClick)
+            .testTag("dock_search_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Search,
+            contentDescription = "Search installed apps and files",
+            tint = if (isActive) palette.primary else palette.textPrimary,
+            modifier = Modifier.size(if (condensed) 18.dp else 20.dp)
+        )
     }
 }
 
@@ -1466,7 +1514,7 @@ private fun DockRearrangeControlBar(
  * - Prominent 1:1 Circular geometry (`54.dp` condensed / `60.dp` standard, `CircleShape`).
  * - Single Tap: Returns to Home Screen (and resets One-Handed Reachability).
  * - Double Tap: Universal Back action (closes open modals/popovers or steps back to Home).
- * - Downward Drag: Steps alphabetically (`A` -> `B` -> `C` ...) through the Installed Apps Browser.
+ * - Downward Swipe: Opens the App Drawer & Unified Search Browser.
  * - Inward Horizontal Swipe (toward screen center): Pulls down the Android System Notification Shade.
  * - Upward Flick: Toggles One-Handed Reachability Mode (slides top screen content down into thumb reach).
  * - Hold (Long-Press): Opens the dock-side anchored Recent Apps & System Navigation popover.
@@ -1479,10 +1527,9 @@ private fun HomeAlphabetSnapPill(
     isHomeActive: Boolean,
     isAlphabetBrowserOpen: Boolean,
     isReachabilityActive: Boolean = false,
-    snappedAlphabetLetter: Char,
     onTapHome: () -> Unit,
     onDoubleTapBack: () -> Unit,
-    onSwipeDownAlphabetStep: () -> Unit,
+    onSwipeDownOpenDrawer: () -> Unit,
     onSwipeInwardPullShade: () -> Unit,
     onSwipeUpToggleReachability: () -> Unit,
     onHoldHomeOptions: () -> Unit
@@ -1493,14 +1540,12 @@ private fun HomeAlphabetSnapPill(
 
     val buttonDiameter = if (condensed) 54.dp else 60.dp
     val cornerRadius = buttonDiameter / 2f
-    val stepThresholdPx = with(density) { 18.dp.toPx() }
+    val downwardSwipeThresholdPx = with(density) { 22.dp.toPx() }
     val inwardSwipeThresholdPx = with(density) { 26.dp.toPx() }
     val upwardSwipeThresholdPx = with(density) { 28.dp.toPx() }
 
-    var downwardAccumPx by remember { mutableFloatStateOf(0f) }
     var totalDragX by remember { mutableFloatStateOf(0f) }
     var totalDragY by remember { mutableFloatStateOf(0f) }
-    var snappedStepsInGesture by remember { mutableStateOf(0) }
     var gestureConsumedAction by remember { mutableStateOf(false) }
 
     val activeBorderColor = when {
@@ -1535,13 +1580,11 @@ private fun HomeAlphabetSnapPill(
                 onDoubleClick = onDoubleTapBack,
                 onLongClick = onHoldHomeOptions
             )
-            .pointerInput(stepThresholdPx, inwardSwipeThresholdPx, upwardSwipeThresholdPx, dockSide) {
+            .pointerInput(downwardSwipeThresholdPx, inwardSwipeThresholdPx, upwardSwipeThresholdPx, dockSide) {
                 detectDragGestures(
                     onDragStart = {
-                        downwardAccumPx = 0f
                         totalDragX = 0f
                         totalDragY = 0f
-                        snappedStepsInGesture = 0
                         gestureConsumedAction = false
                     },
                     onDrag = { change, dragAmount ->
@@ -1562,35 +1605,22 @@ private fun HomeAlphabetSnapPill(
                                 return@detectDragGestures
                             }
 
-                            if (totalDragY <= -upwardSwipeThresholdPx && abs(totalDragY) > abs(totalDragX) * 1.25f && snappedStepsInGesture == 0) {
+                            if (totalDragY <= -upwardSwipeThresholdPx && abs(totalDragY) > abs(totalDragX) * 1.25f) {
                                 gestureConsumedAction = true
                                 onSwipeUpToggleReachability()
                                 return@detectDragGestures
                             }
-                        }
 
-                        // Downward drag steps alphabetically through installed apps (A -> B -> C ...)
-                        if (!gestureConsumedAction && dragAmount.y > 0f && abs(totalDragY) >= abs(totalDragX)) {
-                            downwardAccumPx += dragAmount.y
-                            while (downwardAccumPx >= stepThresholdPx) {
-                                downwardAccumPx -= stepThresholdPx
-                                snappedStepsInGesture += 1
-                                onSwipeDownAlphabetStep()
+                            if (totalDragY >= downwardSwipeThresholdPx && abs(totalDragY) > abs(totalDragX) * 1.25f) {
+                                gestureConsumedAction = true
+                                onSwipeDownOpenDrawer()
+                                return@detectDragGestures
                             }
                         }
                     },
                     onDragEnd = {
-                        if (!gestureConsumedAction &&
-                            snappedStepsInGesture == 0 &&
-                            totalDragY >= stepThresholdPx * 0.42f &&
-                            abs(totalDragY) > abs(totalDragX)
-                        ) {
-                            onSwipeDownAlphabetStep()
-                        }
-                        downwardAccumPx = 0f
                         totalDragX = 0f
                         totalDragY = 0f
-                        snappedStepsInGesture = 0
                         gestureConsumedAction = false
                     }
                 )
@@ -1598,7 +1628,7 @@ private fun HomeAlphabetSnapPill(
             .testTag("home_alphabet_snap_pill"),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle tactile system-navigation ring + cardinal gesture ticks (Up = Reach, Inward = Shade, Down = A–Z)
+        // Subtle tactile system-navigation ring + cardinal gesture ticks (Up = Reach, Inward = Shade, Down = Apps)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 1.4.dp.toPx()
             val ringInset = 5.5.dp.toPx()
@@ -1619,7 +1649,7 @@ private fun HomeAlphabetSnapPill(
                 center = Offset(center.x, ringInset)
             )
 
-            // Bottom micro-dot (A–Z Snap Down)
+            // Bottom micro-dot (App Drawer Down)
             drawCircle(
                 color = if (isAlphabetBrowserOpen) palette.secondary else palette.primary.copy(alpha = 0.7f),
                 radius = 2.dp.toPx(),
@@ -1641,31 +1671,23 @@ private fun HomeAlphabetSnapPill(
         ) {
             Icon(
                 imageVector = Icons.Outlined.Home,
-                contentDescription = "Circular System Home Button (Tap Home, Double-Tap Back, Swipe Down A–Z Apps, Swipe Inward Notification Shade, Hold Recents)",
+                contentDescription = "Circular System Home Button (Tap Home, Double-Tap Back, Swipe Down App Drawer, Swipe Inward Notification Shade, Hold Recents)",
                 tint = activeBorderColor,
                 modifier = Modifier.size(if (condensed) 20.dp else 22.dp)
             )
-            if (isAlphabetBrowserOpen) {
-                Text(
-                    text = "$snappedAlphabetLetter▾",
-                    fontFamily = JetBrainsMonoFamily,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = if (condensed) 9.sp else 10.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = palette.secondary
-                )
-            } else {
-                Text(
-                    text = if (isReachabilityActive) "REACH" else "A–Z▾",
-                    fontFamily = JetBrainsMonoFamily,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = if (condensed) 7.5.sp else 8.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = palette.textSecondary
-                )
-            }
+            Text(
+                text = when {
+                    isReachabilityActive -> "REACH"
+                    isAlphabetBrowserOpen -> "APPS"
+                    else -> "HOME"
+                },
+                fontFamily = JetBrainsMonoFamily,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (condensed) 7.5.sp else 8.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (isAlphabetBrowserOpen) palette.secondary else palette.textSecondary
+            )
         }
     }
 }
@@ -2874,13 +2896,11 @@ private fun PomodoroDockPopover(
  *   `ACTION_POWER_CONNECTED`, `ACTION_POWER_DISCONNECTED`) for zero-drain status updates.
  */
 @Composable
-private fun TopDebossedStatusBarStrip(
+internal fun TopDebossedStatusBarStrip(
     clockEpochMillis: Long,
     batteryTelemetry: BatteryTelemetry,
-    isExtraDimActive: Boolean,
     dockShapeStyle: DockShapeStyle,
-    onPullNotificationShade: () -> Unit,
-    onToggleExtraDimNightMode: () -> Unit
+    onPullNotificationShade: () -> Unit
 ) {
     val context = LocalContext.current
     val palette = LocalNeuPalette.current
@@ -2989,282 +3009,69 @@ private fun TopDebossedStatusBarStrip(
             }
         }
 
-        // 2. Quick Extra Dim Night/Reading Indicator Pill + Passive BroadcastReceiver Battery Indicator
+        // 2. Passive Battery Indicator (Zero-Drain BroadcastReceiver Tracking)
         Row(
+            modifier = Modifier
+                .height(24.dp)
+                .neuPressed(
+                    palette = palette,
+                    cornerRadius = wellRadius,
+                    ecoMode = ecoMode,
+                    accentBorder = if (batteryTelemetry.charging) palette.primary.copy(alpha = 0.6f) else null
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .testTag("passive_battery_indicator"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .height(24.dp)
-                    .then(
-                        if (isExtraDimActive) {
-                            Modifier.neuPressed(
-                                palette = palette,
-                                cornerRadius = wellRadius,
-                                ecoMode = ecoMode,
-                                accentBorder = palette.primary
-                            )
-                        } else {
-                            Modifier.neuRaised(
-                                palette = palette,
-                                cornerRadius = wellRadius,
-                                elevation = 1.5.dp,
-                                ecoMode = ecoMode
-                            )
-                        }
-                    )
-                    .clickable(onClick = onToggleExtraDimNightMode)
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                    .testTag("top_strip_extra_dim_toggle"),
-                contentAlignment = Alignment.Center
+            // Custom debossed Canvas battery cell gauge
+            Canvas(
+                modifier = Modifier.size(width = 18.dp, height = 10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Bedtime,
-                        contentDescription = "Toggle Extra Dim Night Reading Mode",
-                        tint = if (isExtraDimActive) palette.primary else palette.textMuted,
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Text(
-                        text = if (isExtraDimActive) "DIM ON" else "DIM",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 8.5.sp,
-                        color = if (isExtraDimActive) palette.primary else palette.textMuted
-                    )
-                }
-            }
+                val bodyW = size.width - 2.5.dp.toPx()
+                val bodyH = size.height
+                val capW = 2.dp.toPx()
+                val capH = bodyH * 0.48f
+                val strokeW = 1.1.dp.toPx()
 
-            // Passive Battery Indicator (Zero-Drain BroadcastReceiver Tracking)
-            Row(
-                modifier = Modifier
-                    .height(24.dp)
-                    .neuPressed(
-                        palette = palette,
-                        cornerRadius = wellRadius,
-                        ecoMode = ecoMode,
-                        accentBorder = if (batteryTelemetry.charging) palette.primary.copy(alpha = 0.6f) else null
-                    )
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                    .testTag("passive_battery_indicator"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                // Custom debossed Canvas battery cell gauge
-                Canvas(
-                    modifier = Modifier.size(width = 18.dp, height = 10.dp)
-                ) {
-                    val bodyW = size.width - 2.5.dp.toPx()
-                    val bodyH = size.height
-                    val capW = 2.dp.toPx()
-                    val capH = bodyH * 0.48f
-                    val strokeW = 1.1.dp.toPx()
+                drawRoundRect(
+                    color = palette.textMuted.copy(alpha = 0.78f),
+                    topLeft = Offset.Zero,
+                    size = Size(bodyW, bodyH),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    style = Stroke(width = strokeW)
+                )
+                drawRoundRect(
+                    color = palette.textMuted.copy(alpha = 0.78f),
+                    topLeft = Offset(bodyW + 0.5.dp.toPx(), (bodyH - capH) / 2f),
+                    size = Size(capW, capH),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
 
-                    drawRoundRect(
-                        color = palette.textMuted.copy(alpha = 0.78f),
-                        topLeft = Offset.Zero,
-                        size = Size(bodyW, bodyH),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                        style = Stroke(width = strokeW)
-                    )
-                    drawRoundRect(
-                        color = palette.textMuted.copy(alpha = 0.78f),
-                        topLeft = Offset(bodyW + 0.5.dp.toPx(), (bodyH - capH) / 2f),
-                        size = Size(capW, capH),
-                        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                    )
-
-                    val inset = 2.dp.toPx()
-                    val fillFraction = (batteryTelemetry.percentage.coerceIn(0, 100) / 100f)
-                    val fillW = ((bodyW - inset * 2f) * fillFraction).coerceAtLeast(1.dp.toPx())
-                    val fillColor = if (batteryTelemetry.charging) palette.primary else palette.textMuted
-                    drawRoundRect(
-                        color = fillColor,
-                        topLeft = Offset(inset, inset),
-                        size = Size(fillW, (bodyH - inset * 2f).coerceAtLeast(1f)),
-                        cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                    )
-                }
-
-                Text(
-                    text = if (batteryTelemetry.charging) {
-                        "⚡${batteryTelemetry.percentage}%"
-                    } else {
-                        "${batteryTelemetry.percentage}%"
-                    },
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.5.sp,
-                    color = if (batteryTelemetry.charging) palette.primary else palette.textMuted
+                val inset = 2.dp.toPx()
+                val fillFraction = (batteryTelemetry.percentage.coerceIn(0, 100) / 100f)
+                val fillW = ((bodyW - inset * 2f) * fillFraction).coerceAtLeast(1.dp.toPx())
+                val fillColor = if (batteryTelemetry.charging) palette.primary else palette.textMuted
+                drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(fillW, (bodyH - inset * 2f).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
             }
+
+            Text(
+                text = if (batteryTelemetry.charging) {
+                    "⚡${batteryTelemetry.percentage}%"
+                } else {
+                    "${batteryTelemetry.percentage}%"
+                },
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                color = if (batteryTelemetry.charging) palette.primary else palette.textMuted
+            )
         }
     }
 }
 
-/**
- * Bottom Navigation Buttons Bar:
- * Thumb-zone bottom navigation buttons (Back, Home, Apps A-Z, Anki Studio, Recents)
- * retaining the monochrome neuromorphic theme and uniform shape geometry.
- */
-@Composable
-private fun BottomNavigationButtonsBar(
-    isHomeActive: Boolean,
-    isAlphabetBrowserOpen: Boolean,
-    isAnkiStudioOpen: Boolean,
-    dueCardsCount: Int,
-    dockShapeStyle: DockShapeStyle,
-    onBackClick: () -> Unit,
-    onHomeClick: () -> Unit,
-    onAppsClick: () -> Unit,
-    onAnkiClick: () -> Unit,
-    onRecentsClick: () -> Unit
-) {
-    val palette = LocalNeuPalette.current
-    val ecoMode = LocalBatteryEcoMode.current
-    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
-    val barRadius = if (isCircular) 50.dp else 6.dp
-    val btnRadius = if (isCircular) 50.dp else 4.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .neuRaised(
-                palette = palette,
-                cornerRadius = barRadius,
-                elevation = 3.dp,
-                ecoMode = ecoMode,
-                accentBorder = palette.borderSubtle.copy(alpha = 0.55f)
-            )
-            .padding(horizontal = 6.dp, vertical = 5.dp)
-            .testTag("bottom_navigation_buttons_bar"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // 1. Back Button
-        BottomNavActionItem(
-            modifier = Modifier.weight(1f),
-            label = "BACK",
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            isSelected = false,
-            cornerRadius = btnRadius,
-            palette = palette,
-            ecoMode = ecoMode,
-            testTag = "bottom_nav_back_button",
-            onClick = onBackClick
-        )
-
-        // 2. Home Button
-        BottomNavActionItem(
-            modifier = Modifier.weight(1f),
-            label = "HOME",
-            icon = Icons.Outlined.Home,
-            isSelected = isHomeActive,
-            cornerRadius = btnRadius,
-            palette = palette,
-            ecoMode = ecoMode,
-            testTag = "bottom_nav_home_button",
-            onClick = onHomeClick
-        )
-
-        // 3. Apps (A-Z Drawer) Button
-        BottomNavActionItem(
-            modifier = Modifier.weight(1f),
-            label = "APPS",
-            icon = Icons.Outlined.GridView,
-            isSelected = isAlphabetBrowserOpen,
-            cornerRadius = btnRadius,
-            palette = palette,
-            ecoMode = ecoMode,
-            testTag = "bottom_nav_apps_button",
-            onClick = onAppsClick
-        )
-
-        // 4. Anki Studio Button
-        BottomNavActionItem(
-            modifier = Modifier.weight(1f),
-            label = if (dueCardsCount > 0) "ANKI·$dueCardsCount" else "ANKI",
-            icon = Icons.Outlined.Style,
-            isSelected = isAnkiStudioOpen,
-            cornerRadius = btnRadius,
-            palette = palette,
-            ecoMode = ecoMode,
-            testTag = "bottom_nav_anki_button",
-            onClick = onAnkiClick
-        )
-
-        // 5. Recents Button
-        BottomNavActionItem(
-            modifier = Modifier.weight(1f),
-            label = "RECENT",
-            icon = Icons.Outlined.History,
-            isSelected = false,
-            cornerRadius = btnRadius,
-            palette = palette,
-            ecoMode = ecoMode,
-            testTag = "bottom_nav_recents_button",
-            onClick = onRecentsClick
-        )
-    }
-}
-
-@Composable
-private fun BottomNavActionItem(
-    modifier: Modifier,
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    isSelected: Boolean,
-    cornerRadius: androidx.compose.ui.unit.Dp,
-    palette: NeuPalette,
-    ecoMode: Boolean,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val itemMod = if (isSelected) {
-        Modifier.neuPressed(
-            palette = palette,
-            cornerRadius = cornerRadius,
-            ecoMode = ecoMode,
-            accentBorder = palette.primary
-        )
-    } else {
-        Modifier.neuRaised(
-            palette = palette,
-            cornerRadius = cornerRadius,
-            elevation = 2.dp,
-            ecoMode = ecoMode
-        )
-    }
-
-    Row(
-        modifier = modifier
-            .height(34.dp)
-            .then(itemMod)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .testTag(testTag),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (isSelected) palette.primary else palette.textSecondary,
-            modifier = Modifier.size(13.dp)
-        )
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFamily,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-            fontSize = 8.5.sp,
-            color = if (isSelected) palette.primary else palette.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 3.dp)
-        )
-    }
-}

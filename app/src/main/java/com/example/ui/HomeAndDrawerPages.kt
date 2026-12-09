@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,12 +39,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
@@ -56,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -65,21 +78,27 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.data.AppDrawerViewMode
 import com.example.data.DockShapeStyle
 import com.example.data.LaunchableApp
 import com.example.data.LauncherProfile
 import com.example.data.QuickLaunchAppItem
 import com.example.data.QuickLaunchGridMode
 import com.example.data.QuickLaunchIconSize
+import com.example.data.SearchEntrySource
 import com.example.data.SystemBarTileCategory
 import com.example.data.SystemStatusBarTelemetry
 import com.example.data.SystemStatusBarTile
+import com.example.data.UnifiedSearchEntry
+import com.example.data.UnifiedSearchIndexPlugin
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalBatteryEcoMode
 import com.example.ui.theme.LocalNeuPalette
 import com.example.ui.theme.NeuPalette
@@ -309,11 +328,14 @@ fun MinimalistHomePage(
     allApps: List<LaunchableApp>,
     quickLaunchItems: List<QuickLaunchAppItem>,
     quickLaunchGridMode: QuickLaunchGridMode,
+    clockEpochMillis: Long = System.currentTimeMillis(),
+    batteryTelemetry: com.example.data.BatteryTelemetry = com.example.data.BatteryTelemetry(percentage = 100, charging = false),
     iconPaddingDp: Int = 0,
     dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
     syncShapeToQuickLaunch: Boolean = true,
     statusBarTelemetry: SystemStatusBarTelemetry,
     systemBarTiles: List<SystemStatusBarTile>,
+    onPullNotificationShade: () -> Unit = {},
     onQuickLaunchSystemTile: (SystemBarTileCategory) -> Unit,
     onHoldTileForTweak: (SystemBarTileCategory) -> Unit = {},
     onOpenQuickSettingsCustomizer: (String?) -> Unit,
@@ -342,6 +364,14 @@ fun MinimalistHomePage(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)
     ) {
+        // 0. Debossed Canvas Clock + Passive BroadcastReceiver Battery Indicator right above the day streak
+        TopDebossedStatusBarStrip(
+            clockEpochMillis = clockEpochMillis,
+            batteryTelemetry = batteryTelemetry,
+            dockShapeStyle = dockShapeStyle,
+            onPullNotificationShade = onPullNotificationShade
+        )
+
         // 1. Static Zero-Polling Anki Daily Progress Bar (follows uniform geometry)
         Row(
             modifier = Modifier
@@ -1290,21 +1320,36 @@ private fun QuickLaunchAppPickerModal(
 }
 
 /**
- * Alphabetical Installed Apps Browser driven by swiping down on the pill-shaped Home button.
- * Supports one-way snap per alphabet letter (A..Z) and syncs the list scroll position immediately
- * whenever [snappedAlphabetLetter] advances.
+ * App Drawer & Unified Search Browser:
+ * - Alphabetic snap logic removed completely.
+ * - Includes a toggle between List view ([AppDrawerViewMode.LIST]) and Icons grid view ([AppDrawerViewMode.ICONS]).
+ * - Integrates [UnifiedSearchIndexPlugin] which combines installed apps (via [android.content.pm.PackageManager])
+ *   and device files (via [android.provider.MediaStore] and Storage Access Framework) into a single
+ *   lightweight in-memory list that filters in real-time as text is typed, and can be turned off as a plug-in.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlphabeticalSnapAppBrowser(
     allApps: List<LaunchableApp>,
-    snappedAlphabetLetter: Char,
-    availableLetters: List<Char>,
-    highlightedAppId: String? = null,
+    viewMode: AppDrawerViewMode = AppDrawerViewMode.LIST,
+    autoFocusSearchOnOpen: Boolean = false,
+    isSearchPluginEnabled: Boolean = true,
+    isFileIndexingEnabled: Boolean = true,
+    isIndexing: Boolean = false,
+    unifiedSearchIndex: List<UnifiedSearchEntry> = emptyList(),
+    linkedSafCount: Int = 0,
     iconPaddingDp: Int = 0,
     dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
     pinnedIds: Set<String>,
     quickLaunchIds: Set<String>,
-    onSelectAlphabetLetter: (Char) -> Unit,
+    onToggleViewMode: () -> Unit,
+    onSelectViewMode: (AppDrawerViewMode) -> Unit,
+    onToggleSearchPlugin: (Boolean) -> Unit,
+    onToggleFileIndexing: (Boolean) -> Unit,
+    onLinkSafFolderUri: (Uri) -> Unit,
+    onLinkSafDocumentUri: (Uri) -> Unit,
+    onRefreshSearchIndex: () -> Unit,
+    onOpenSearchEntry: (UnifiedSearchEntry) -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
     onToggleDockPin: (String) -> Unit,
     onToggleQuickLaunch: (String) -> Unit,
@@ -1316,51 +1361,95 @@ fun AlphabeticalSnapAppBrowser(
     val ecoMode = LocalBatteryEcoMode.current
     val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
     val headerCardRadius = if (isCircular) 20.dp else 6.dp
-    val chipRadius = if (isCircular) 15.dp else 4.dp
+    val pillRadius = if (isCircular) 50.dp else 4.dp
     val rowRadius = if (isCircular) 18.dp else 6.dp
     val actionBtnRadius = if (isCircular) 19.dp else 4.dp
+
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            onLinkSafFolderUri(treeUri)
+        }
+    }
+
+    val safDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { docUri ->
+        if (docUri != null) {
+            onLinkSafDocumentUri(docUri)
+        }
+    }
+
+    LaunchedEffect(autoFocusSearchOnOpen) {
+        if (autoFocusSearchOnOpen) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
 
     val sortedApps = remember(allApps) {
         allApps.sortedBy { it.label.trim().lowercase() }
     }
-
-    val groupedByLetter = remember(sortedApps) {
-        sortedApps.groupBy { app ->
-            val firstChar = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
-            if (firstChar in 'A'..'Z') firstChar else '#'
-        }.toSortedMap()
+    val appById = remember(allApps) {
+        allApps.associateBy { it.id }
     }
 
-    val (letterHeaderIndexMap, appItemIndexMap) = remember(groupedByLetter) {
-        val headerMap = mutableMapOf<Char, Int>()
-        val itemMap = mutableMapOf<String, Int>()
-        var runningIdx = 0
-        groupedByLetter.forEach { (letter, appsInGroup) ->
-            headerMap[letter] = runningIdx
-            runningIdx += 1
-            appsInGroup.forEach { app ->
-                itemMap[app.id] = runningIdx
-                runningIdx += 1
+    // Real-time filtering from the single in-memory UnifiedSearchEntry list when plug-in is ON
+    val filteredUnifiedEntries = remember(
+        unifiedSearchIndex,
+        searchQuery,
+        isSearchPluginEnabled,
+        sortedApps
+    ) {
+        if (isSearchPluginEnabled && unifiedSearchIndex.isNotEmpty()) {
+            UnifiedSearchIndexPlugin.filterInRealTime(unifiedSearchIndex, searchQuery)
+        } else {
+            // Plug-in turned OFF: zero background index memory; simple fallback filter on in-memory app list if query typed
+            val q = searchQuery.trim().lowercase()
+            val matchingApps = if (q.isEmpty()) {
+                sortedApps
+            } else {
+                sortedApps.filter {
+                    it.label.lowercase().contains(q) || it.category.lowercase().contains(q)
+                }
+            }
+            matchingApps.map { app ->
+                UnifiedSearchEntry(
+                    id = "app:${app.id}",
+                    title = app.label,
+                    subtitle = app.category,
+                    source = SearchEntrySource.PACKAGE_MANAGER_APP,
+                    normalizedSearchKey = app.label.lowercase(),
+                    icon = app.icon,
+                    iconBitmap = app.iconBitmap,
+                    launchableApp = app
+                )
             }
         }
-        headerMap to itemMap
+    }
+
+    val filteredAppsOnly: List<LaunchableApp> = remember(filteredUnifiedEntries, sortedApps, searchQuery) {
+        val fromEntries = filteredUnifiedEntries.mapNotNull { it.launchableApp }
+        if (fromEntries.isNotEmpty() || searchQuery.isNotBlank()) {
+            fromEntries
+        } else {
+            sortedApps
+        }
+    }
+
+    val indexedAppCount = remember(unifiedSearchIndex) {
+        unifiedSearchIndex.count { it.source == SearchEntrySource.PACKAGE_MANAGER_APP }
+    }
+    val indexedFileCount = remember(unifiedSearchIndex) {
+        unifiedSearchIndex.count {
+            it.source == SearchEntrySource.MEDIA_STORE_FILE || it.source == SearchEntrySource.SAF_DOCUMENT
+        }
     }
 
     val listState = rememberLazyListState()
-
-    LaunchedEffect(snappedAlphabetLetter, letterHeaderIndexMap) {
-        val targetIndex = letterHeaderIndexMap[snappedAlphabetLetter]
-        if (targetIndex != null) {
-            listState.scrollToItem(targetIndex)
-        }
-    }
-
-    LaunchedEffect(highlightedAppId, appItemIndexMap) {
-        val targetAppIdx = highlightedAppId?.let { appItemIndexMap[it] }
-        if (targetAppIdx != null) {
-            listState.animateScrollToItem((targetAppIdx - 1).coerceAtLeast(0))
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -1368,7 +1457,7 @@ fun AlphabeticalSnapAppBrowser(
             .testTag("alphabetical_snap_app_browser"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Active Alphabet Snap Indicator Bar + One-Tap Alphabet Rail (follows uniform theme geometry)
+        // Top Header Card: App Drawer Title, List vs Icons View Toggle, Real-Time Search Bar & Plug-In Controls
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1382,312 +1471,825 @@ fun AlphabeticalSnapAppBrowser(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Row 1: Title + List/Icons View Mode Toggle + Home Close Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "APP DRAWER & UNIFIED SEARCH",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isSearchPluginEnabled) {
+                            if (isIndexing) {
+                                "Indexing PackageManager + MediaStore + SAF..."
+                            } else {
+                                "Index ON · $indexedAppCount apps · $indexedFileCount files"
+                            }
+                        } else {
+                            "Search Index Plug-In OFF · Zero memory overhead"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSearchPluginEnabled) palette.primary else palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    // Segmented List vs Icons View Toggle in App Drawer
+                    Row(
                         modifier = Modifier
-                            .size(34.dp)
                             .neuPressed(
                                 palette = palette,
-                                cornerRadius = if (isCircular) 17.dp else 4.dp,
-                                ecoMode = ecoMode,
-                                accentBorder = palette.primary
-                            ),
+                                cornerRadius = pillRadius,
+                                ecoMode = ecoMode
+                            )
+                            .padding(2.dp)
+                            .testTag("app_drawer_view_mode_toggle"),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isListMode = viewMode == AppDrawerViewMode.LIST
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(pillRadius))
+                                .background(if (isListMode) palette.primary else Color.Transparent)
+                                .clickable { onSelectViewMode(AppDrawerViewMode.LIST) }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .testTag("app_drawer_mode_list_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ViewList,
+                                    contentDescription = "List view",
+                                    tint = if (isListMode) palette.background else palette.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "List",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isListMode) palette.background else palette.textSecondary
+                                )
+                            }
+                        }
+
+                        val isIconsMode = viewMode == AppDrawerViewMode.ICONS
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(pillRadius))
+                                .background(if (isIconsMode) palette.primary else Color.Transparent)
+                                .clickable { onSelectViewMode(AppDrawerViewMode.ICONS) }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .testTag("app_drawer_mode_icons_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.GridView,
+                                    contentDescription = "Icons view",
+                                    tint = if (isIconsMode) palette.background else palette.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Icons",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isIconsMode) palette.background else palette.textSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .neuPressed(
+                                palette = palette,
+                                cornerRadius = pillRadius,
+                                ecoMode = ecoMode
+                            )
+                            .clickable(onClick = onBackToHome)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("alphabet_browser_close_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = snappedAlphabetLetter.toString(),
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Home",
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = palette.primary
                         )
                     }
-                    Column {
+                }
+            }
+
+            // Row 2: Real-Time Unified Search Input Bar (PackageManager Apps + MediaStore & SAF Files)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .neuPressed(
+                        palette = palette,
+                        cornerRadius = if (isCircular) 16.dp else 4.dp,
+                        ecoMode = ecoMode,
+                        accentBorder = if (searchQuery.isNotBlank()) palette.primary else palette.borderSubtle.copy(alpha = 0.45f)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "Search installed apps and files",
+                    tint = palette.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Alphabet Snap · $snappedAlphabetLetter",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Swipe down on circular Home button · Double-tap Back",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = if (isSearchPluginEnabled && isFileIndexingEnabled) {
+                                "Real-time search apps, MediaStore & SAF files..."
+                            } else if (isSearchPluginEnabled) {
+                                "Real-time search indexed PackageManager apps..."
+                            } else {
+                                "Search apps (Index plug-in turned off)..."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
                             color = palette.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .neuPressed(
-                            palette = palette,
-                            cornerRadius = if (isCircular) 50.dp else 4.dp,
-                            ecoMode = ecoMode
-                        )
-                        .clickable(onClick = onBackToHome)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("alphabet_browser_close_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Home",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.primary
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary),
+                        cursorBrush = SolidColor(palette.primary),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
+                            .testTag("app_drawer_search_input")
                     )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(if (isCircular) CircleShape else RoundedCornerShape(4.dp))
+                            .clickable { searchQuery = "" }
+                            .testTag("app_drawer_search_clear_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Clear search query",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 
-            // Horizontal Alphabet Snap Strip
+            // Row 3: Lightweight Search Index Plug-In Controls (Turn Plug-In ON/OFF, MediaStore/SAF Files Toggle, Link SAF Folder/File, Refresh)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                availableLetters.forEach { letter ->
-                    val isSnapped = letter == snappedAlphabetLetter
+                // 1. Plug-In Master Switch
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (isSearchPluginEnabled) {
+                                Modifier.neuPressed(
+                                    palette = palette,
+                                    cornerRadius = pillRadius,
+                                    ecoMode = ecoMode,
+                                    accentBorder = palette.primary
+                                )
+                            } else {
+                                Modifier.neuRaised(
+                                    palette = palette,
+                                    cornerRadius = pillRadius,
+                                    elevation = 2.dp,
+                                    ecoMode = ecoMode
+                                )
+                            }
+                        )
+                        .clickable { onToggleSearchPlugin(!isSearchPluginEnabled) }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .testTag("search_index_plugin_toggle"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PowerSettingsNew,
+                            contentDescription = "Toggle Search Index Plug-in",
+                            tint = if (isSearchPluginEnabled) palette.primary else palette.textMuted,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (isSearchPluginEnabled) "INDEX PLUG-IN: ON" else "INDEX PLUG-IN: OFF",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSearchPluginEnabled) palette.primary else palette.textMuted
+                        )
+                    }
+                }
+
+                if (isSearchPluginEnabled) {
+                    // 2. MediaStore + SAF Files Indexing Toggle
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
                             .then(
-                                if (isSnapped) {
+                                if (isFileIndexingEnabled) {
                                     Modifier.neuPressed(
                                         palette = palette,
-                                        cornerRadius = chipRadius,
+                                        cornerRadius = pillRadius,
                                         ecoMode = ecoMode,
-                                        accentBorder = palette.primary
+                                        accentBorder = palette.secondary
                                     )
                                 } else {
                                     Modifier.neuRaised(
                                         palette = palette,
-                                        cornerRadius = chipRadius,
+                                        cornerRadius = pillRadius,
                                         elevation = 2.dp,
                                         ecoMode = ecoMode
                                     )
                                 }
                             )
-                            .clickable { onSelectAlphabetLetter(letter) }
-                            .testTag("alphabet_chip_$letter"),
+                            .clickable { onToggleFileIndexing(!isFileIndexingEnabled) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .testTag("search_index_files_toggle"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = letter.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSnapped) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSnapped) palette.primary else palette.textSecondary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Description,
+                                contentDescription = "Toggle MediaStore and SAF file indexing",
+                                tint = if (isFileIndexingEnabled) palette.secondary else palette.textMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (isFileIndexingEnabled) "FILES: ON ($indexedFileCount)" else "FILES: OFF",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isFileIndexingEnabled) palette.secondary else palette.textMuted
+                            )
+                        }
+                    }
+
+                    // 3. Link SAF Folder (Storage Access Framework OpenDocumentTree)
+                    Box(
+                        modifier = Modifier
+                            .neuRaised(
+                                palette = palette,
+                                cornerRadius = pillRadius,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode
+                            )
+                            .clickable { safFolderLauncher.launch(null) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .testTag("search_index_link_saf_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = "Link SAF Folder into Unified Search Index",
+                                tint = palette.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (linkedSafCount > 0) "+SAF DIR ($linkedSafCount)" else "+SAF DIR",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
+                            )
+                        }
+                    }
+
+                    // 4. Link SAF Single File (Storage Access Framework OpenDocument)
+                    Box(
+                        modifier = Modifier
+                            .neuRaised(
+                                palette = palette,
+                                cornerRadius = pillRadius,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode
+                            )
+                            .clickable { safDocumentLauncher.launch(arrayOf("*/*")) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .testTag("search_index_link_saf_doc_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = "Link SAF File into Unified Search Index",
+                                tint = palette.secondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "+SAF FILE",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
+                            )
+                        }
+                    }
+
+                    // 5. Lightweight Single-Pass Refresh Button
+                    Box(
+                        modifier = Modifier
+                            .neuRaised(
+                                palette = palette,
+                                cornerRadius = pillRadius,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode
+                            )
+                            .clickable(onClick = onRefreshSearchIndex)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .testTag("search_index_refresh_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh search index once",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
             }
         }
 
-        // Alphabetically Grouped Installed Apps List
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("drawer_app_list"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            groupedByLetter.forEach { (letter, appsInLetter) ->
-                item(key = "header_$letter") {
-                    val isCurrentSnap = letter == snappedAlphabetLetter
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(if (isCircular) CircleShape else RoundedCornerShape(4.dp))
-                                .background(
-                                    if (isCurrentSnap) palette.primary else palette.surface
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = letter.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isCurrentSnap) palette.background else palette.textSecondary
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(1.dp)
-                                .background(
-                                    if (isCurrentSnap) palette.primary.copy(alpha = 0.5f) else palette.borderSubtle
-                                )
+        // Main App Drawer & Real-Time Unified Search Viewport (List View vs Icons View)
+        val showUnifiedSearchResults = searchQuery.isNotBlank() || (isSearchPluginEnabled && isFileIndexingEnabled && indexedFileCount > 0 && viewMode == AppDrawerViewMode.LIST)
+
+        if (viewMode == AppDrawerViewMode.ICONS) {
+            // ICONS VIEW MODE: Responsive Multi-Column Icon Grid for Apps & Matched Files
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("drawer_app_icons_grid")
+            ) {
+                val columns = when {
+                    maxWidth >= 420.dp -> 5
+                    maxWidth >= 300.dp -> 4
+                    else -> 3
+                }
+                val spacing = 10.dp
+                val cellWidth = ((maxWidth - spacing * (columns - 1)) / columns).coerceAtLeast(62.dp)
+                val entriesToRender = if (searchQuery.isNotBlank()) {
+                    filteredUnifiedEntries
+                } else {
+                    filteredAppsOnly.map { app ->
+                        UnifiedSearchEntry(
+                            id = "app:${app.id}",
+                            title = app.label,
+                            subtitle = app.category,
+                            source = SearchEntrySource.PACKAGE_MANAGER_APP,
+                            normalizedSearchKey = app.label.lowercase(),
+                            icon = app.icon,
+                            iconBitmap = app.iconBitmap,
+                            launchableApp = app
                         )
                     }
                 }
+                val chunkedRows = remember(entriesToRender, columns) {
+                    entriesToRender.chunked(columns)
+                }
 
-                items(appsInLetter, key = { it.id }) { app ->
-                    val isPinnedToDock = app.id in pinnedIds
-                    val isInQuickLaunch = app.id in quickLaunchIds
-                    val isHighlighted = app.id == highlightedAppId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isHighlighted) {
-                                    Modifier.neuPressed(
-                                        palette = palette,
-                                        cornerRadius = rowRadius,
-                                        ecoMode = ecoMode,
-                                        accentBorder = palette.primary
-                                    )
-                                } else {
-                                    Modifier.neuRaised(
-                                        palette = palette,
-                                        cornerRadius = rowRadius,
-                                        elevation = 4.dp,
-                                        ecoMode = ecoMode
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(spacing)
+                ) {
+                    items(chunkedRows.size, key = { rowIdx -> "icon_row_$rowIdx" }) { rowIdx ->
+                        val rowEntries = chunkedRows[rowIdx]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing)
+                        ) {
+                            rowEntries.forEach { entry ->
+                                val resolvedApp = entry.launchableApp ?: appById[entry.id.removePrefix("app:")]
+                                val isPinned = resolvedApp?.id in pinnedIds
+                                val padDp = iconPaddingDp.dp.coerceIn(0.dp, 12.dp)
+                                val iconWellSize = 50.dp
+                                val innerIconSize = (iconWellSize - padDp * 2f).coerceAtLeast(22.dp)
+                                val wellCorner = if (isCircular) 25.dp else 6.dp
+                                val iconCorner = if (isCircular) (innerIconSize / 2f) else (6.dp - padDp).coerceAtLeast(2.dp)
+
+                                Column(
+                                    modifier = Modifier
+                                        .width(cellWidth)
+                                        .neuRaised(
+                                            palette = palette,
+                                            cornerRadius = rowRadius,
+                                            elevation = 3.dp,
+                                            ecoMode = ecoMode,
+                                            accentBorder = if (isPinned) palette.primary.copy(alpha = 0.55f) else null
+                                        )
+                                        .clickable {
+                                            if (resolvedApp != null) {
+                                                onLaunchApp(resolvedApp)
+                                            } else {
+                                                onOpenSearchEntry(entry)
+                                            }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 10.dp)
+                                        .testTag("drawer_icon_cell_${entry.id}"),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(iconWellSize)
+                                            .neuPressed(
+                                                palette = palette,
+                                                cornerRadius = wellCorner,
+                                                ecoMode = ecoMode
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (resolvedApp != null) {
+                                            AppIconGraphic(
+                                                app = resolvedApp,
+                                                iconSize = innerIconSize,
+                                                fallbackTint = palette.primary,
+                                                palette = palette,
+                                                cornerRadius = iconCorner,
+                                                isCircular = isCircular
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (entry.source == SearchEntrySource.SAF_DOCUMENT) {
+                                                    Icons.Outlined.FolderOpen
+                                                } else {
+                                                    Icons.Outlined.Description
+                                                },
+                                                contentDescription = entry.title,
+                                                tint = palette.secondary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // LIST VIEW MODE: Unified Real-Time Filtered List of Installed Apps & MediaStore/SAF Files
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("drawer_app_list"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (showUnifiedSearchResults) {
+                    items(filteredUnifiedEntries, key = { it.id }) { entry ->
+                        val resolvedApp = entry.launchableApp ?: appById[entry.id.removePrefix("app:")]
+                        if (resolvedApp != null) {
+                            AppDrawerListRow(
+                                app = resolvedApp,
+                                isPinnedToDock = resolvedApp.id in pinnedIds,
+                                isInQuickLaunch = resolvedApp.id in quickLaunchIds,
+                                iconPaddingDp = iconPaddingDp,
+                                isCircular = isCircular,
+                                rowRadius = rowRadius,
+                                actionBtnRadius = actionBtnRadius,
+                                palette = palette,
+                                ecoMode = ecoMode,
+                                onLaunchApp = { onLaunchApp(resolvedApp) },
+                                onToggleQuickLaunch = { onToggleQuickLaunch(resolvedApp.id) },
+                                onToggleDockPin = { onToggleDockPin(resolvedApp.id) }
                             )
-                            .clickable { onLaunchApp(app) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            val rowPadDp = iconPaddingDp.dp.coerceIn(0.dp, 12.dp)
-                            val rowIconSize = (42.dp - rowPadDp * 2f).coerceAtLeast(18.dp)
-                            val rowWellCorner = if (isCircular) 21.dp else 4.dp
-                            val rowIconCorner = if (isCircular) (rowIconSize / 2f) else (4.dp - rowPadDp).coerceAtLeast(2.dp)
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .neuPressed(
-                                        palette = palette,
-                                        cornerRadius = rowWellCorner,
-                                        ecoMode = ecoMode,
-                                        accentBorder = if (isHighlighted) palette.primary else Color.Transparent
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AppIconGraphic(
-                                    app = app,
-                                    iconSize = rowIconSize,
-                                    fallbackTint = palette.primary,
-                                    palette = palette,
-                                    cornerRadius = rowIconCorner,
-                                    isCircular = isCircular
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = app.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (isHighlighted) palette.primary else palette.textPrimary
-                                )
-                                Text(
-                                    text = app.category,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textMuted
-                                )
-                            }
+                        } else {
+                            UnifiedFileSearchListRow(
+                                entry = entry,
+                                isCircular = isCircular,
+                                rowRadius = rowRadius,
+                                palette = palette,
+                                ecoMode = ecoMode,
+                                onOpenFile = { onOpenSearchEntry(entry) }
+                            )
                         }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Add/Remove in Quick Launch Grid
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .then(
-                                        if (isInQuickLaunch) {
-                                            Modifier.neuPressed(
-                                                palette = palette,
-                                                cornerRadius = actionBtnRadius,
-                                                ecoMode = ecoMode,
-                                                accentBorder = palette.secondary
-                                            )
-                                        } else {
-                                            Modifier.neuRaised(
-                                                palette = palette,
-                                                cornerRadius = actionBtnRadius,
-                                                elevation = 2.dp,
-                                                ecoMode = ecoMode
-                                            )
-                                        }
-                                    )
-                                    .clickable { onToggleQuickLaunch(app.id) }
-                                    .testTag("toggle_quick_launch_${app.id}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.GridView,
-                                    contentDescription = if (isInQuickLaunch) "Remove from Quick Launch grid" else "Add to Quick Launch grid",
-                                    tint = if (isInQuickLaunch) palette.secondary else palette.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            // Pin / Unpin to Vertical Dock
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .then(
-                                        if (isPinnedToDock) {
-                                            Modifier.neuPressed(
-                                                palette = palette,
-                                                cornerRadius = actionBtnRadius,
-                                                ecoMode = ecoMode,
-                                                accentBorder = palette.primary
-                                            )
-                                        } else {
-                                            Modifier.neuRaised(
-                                                palette = palette,
-                                                cornerRadius = actionBtnRadius,
-                                                elevation = 2.dp,
-                                                ecoMode = ecoMode
-                                            )
-                                        }
-                                    )
-                                    .clickable { onToggleDockPin(app.id) }
-                                    .testTag("pin_dock_${app.id}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PushPin,
-                                    contentDescription = if (isPinnedToDock) "Unpin from vertical dock" else "Pin to vertical dock",
-                                    tint = if (isPinnedToDock) palette.primary else palette.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                    }
+                } else {
+                    items(filteredAppsOnly, key = { it.id }) { app ->
+                        AppDrawerListRow(
+                            app = app,
+                            isPinnedToDock = app.id in pinnedIds,
+                            isInQuickLaunch = app.id in quickLaunchIds,
+                            iconPaddingDp = iconPaddingDp,
+                            isCircular = isCircular,
+                            rowRadius = rowRadius,
+                            actionBtnRadius = actionBtnRadius,
+                            palette = palette,
+                            ecoMode = ecoMode,
+                            onLaunchApp = { onLaunchApp(app) },
+                            onToggleQuickLaunch = { onToggleQuickLaunch(app.id) },
+                            onToggleDockPin = { onToggleDockPin(app.id) }
+                        )
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun AppDrawerListRow(
+    app: LaunchableApp,
+    isPinnedToDock: Boolean,
+    isInQuickLaunch: Boolean,
+    iconPaddingDp: Int,
+    isCircular: Boolean,
+    rowRadius: Dp,
+    actionBtnRadius: Dp,
+    palette: NeuPalette,
+    ecoMode: Boolean,
+    onLaunchApp: () -> Unit,
+    onToggleQuickLaunch: () -> Unit,
+    onToggleDockPin: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neuRaised(
+                palette = palette,
+                cornerRadius = rowRadius,
+                elevation = 4.dp,
+                ecoMode = ecoMode
+            )
+            .clickable(onClick = onLaunchApp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            val rowPadDp = iconPaddingDp.dp.coerceIn(0.dp, 12.dp)
+            val rowIconSize = (42.dp - rowPadDp * 2f).coerceAtLeast(18.dp)
+            val rowWellCorner = if (isCircular) 21.dp else 4.dp
+            val rowIconCorner = if (isCircular) (rowIconSize / 2f) else (4.dp - rowPadDp).coerceAtLeast(2.dp)
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .neuPressed(
+                        palette = palette,
+                        cornerRadius = rowWellCorner,
+                        ecoMode = ecoMode
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                AppIconGraphic(
+                    app = app,
+                    iconSize = rowIconSize,
+                    fallbackTint = palette.primary,
+                    palette = palette,
+                    cornerRadius = rowIconCorner,
+                    isCircular = isCircular
+                )
+            }
+            Column {
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "APP · ${app.category}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Add/Remove in Quick Launch Grid
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .minimumInteractiveComponentSize()
+                    .then(
+                        if (isInQuickLaunch) {
+                            Modifier.neuPressed(
+                                palette = palette,
+                                cornerRadius = actionBtnRadius,
+                                ecoMode = ecoMode,
+                                accentBorder = palette.secondary
+                            )
+                        } else {
+                            Modifier.neuRaised(
+                                palette = palette,
+                                cornerRadius = actionBtnRadius,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode
+                            )
+                        }
+                    )
+                    .clickable(onClick = onToggleQuickLaunch)
+                    .testTag("toggle_quick_launch_${app.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.GridView,
+                    contentDescription = if (isInQuickLaunch) "Remove from Quick Launch grid" else "Add to Quick Launch grid",
+                    tint = if (isInQuickLaunch) palette.secondary else palette.textMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            // Pin / Unpin to Vertical Dock
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .minimumInteractiveComponentSize()
+                    .then(
+                        if (isPinnedToDock) {
+                            Modifier.neuPressed(
+                                palette = palette,
+                                cornerRadius = actionBtnRadius,
+                                ecoMode = ecoMode,
+                                accentBorder = palette.primary
+                            )
+                        } else {
+                            Modifier.neuRaised(
+                                palette = palette,
+                                cornerRadius = actionBtnRadius,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode
+                            )
+                        }
+                    )
+                    .clickable(onClick = onToggleDockPin)
+                    .testTag("pin_dock_${app.id}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PushPin,
+                    contentDescription = if (isPinnedToDock) "Unpin from vertical dock" else "Pin to vertical dock",
+                    tint = if (isPinnedToDock) palette.primary else palette.textMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedFileSearchListRow(
+    entry: UnifiedSearchEntry,
+    isCircular: Boolean,
+    rowRadius: Dp,
+    palette: NeuPalette,
+    ecoMode: Boolean,
+    onOpenFile: () -> Unit
+) {
+    val rowWellCorner = if (isCircular) 21.dp else 4.dp
+    val badgeRadius = if (isCircular) 50.dp else 4.dp
+    val isSaf = entry.source == SearchEntrySource.SAF_DOCUMENT
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neuRaised(
+                palette = palette,
+                cornerRadius = rowRadius,
+                elevation = 3.dp,
+                ecoMode = ecoMode
+            )
+            .clickable(onClick = onOpenFile)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("unified_file_row_${entry.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .neuPressed(
+                        palette = palette,
+                        cornerRadius = rowWellCorner,
+                        ecoMode = ecoMode,
+                        accentBorder = palette.secondary.copy(alpha = 0.5f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isSaf) Icons.Outlined.FolderOpen else Icons.Outlined.Description,
+                    contentDescription = entry.title,
+                    tint = palette.secondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = entry.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .neuPressed(
+                    palette = palette,
+                    cornerRadius = badgeRadius,
+                    ecoMode = ecoMode
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (isSaf) "SAF" else "MEDIA",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.secondary
+            )
+        }
+    }
+}
+

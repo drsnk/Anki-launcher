@@ -52,6 +52,7 @@ object DeviceLauncherHelper {
     private const val KEY_ICON_PADDING_DP = "icon_padding_dp_v1"
     private const val KEY_DOCK_SHAPE_STYLE = "dock_shape_style_v1"
     private const val KEY_SYNC_SHAPE_TO_QUICK_LAUNCH = "sync_shape_to_quick_launch_v1"
+    private const val KEY_APP_DRAWER_VIEW_MODE = "app_drawer_view_mode_v1"
 
     val DEFAULT_ANKI_DOCK_ORDER = listOf(
         "ANKI_STUDIO",
@@ -107,6 +108,9 @@ object DeviceLauncherHelper {
 
     private val _syncShapeToQuickLaunch = MutableStateFlow(true)
     val syncShapeToQuickLaunch: StateFlow<Boolean> = _syncShapeToQuickLaunch.asStateFlow()
+
+    private val _appDrawerViewMode = MutableStateFlow(AppDrawerViewMode.LIST)
+    val appDrawerViewMode: StateFlow<AppDrawerViewMode> = _appDrawerViewMode.asStateFlow()
 
     @Volatile
     private var prefsInitialized = false
@@ -166,6 +170,11 @@ object DeviceLauncherHelper {
 
             _syncShapeToQuickLaunch.value = prefs.getBoolean(KEY_SYNC_SHAPE_TO_QUICK_LAUNCH, true)
 
+            val rawDrawerMode = prefs.getString(KEY_APP_DRAWER_VIEW_MODE, null)
+            if (!rawDrawerMode.isNullOrBlank()) {
+                _appDrawerViewMode.value = AppDrawerViewMode.fromCode(rawDrawerMode)
+            }
+
             prefsInitialized = true
         }
     }
@@ -196,6 +205,25 @@ object DeviceLauncherHelper {
             .edit()
             .putBoolean(KEY_SYNC_SHAPE_TO_QUICK_LAUNCH, enabled)
             .apply()
+    }
+
+    fun setAppDrawerViewMode(context: Context, mode: AppDrawerViewMode) {
+        _appDrawerViewMode.value = mode
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_APP_DRAWER_VIEW_MODE, mode.code)
+            .apply()
+    }
+
+    fun toggleAppDrawerViewMode(context: Context): AppDrawerViewMode {
+        val next = if (_appDrawerViewMode.value == AppDrawerViewMode.LIST) {
+            AppDrawerViewMode.ICONS
+        } else {
+            AppDrawerViewMode.LIST
+        }
+        setAppDrawerViewMode(context, next)
+        return next
     }
 
     private fun saveQuickLaunchItems(context: Context, items: List<QuickLaunchAppItem>) {
