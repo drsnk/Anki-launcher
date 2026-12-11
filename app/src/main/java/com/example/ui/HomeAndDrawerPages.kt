@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -93,9 +94,6 @@ import com.example.data.QuickLaunchAppItem
 import com.example.data.QuickLaunchGridMode
 import com.example.data.QuickLaunchIconSize
 import com.example.data.SearchEntrySource
-import com.example.data.SystemBarTileCategory
-import com.example.data.SystemStatusBarTelemetry
-import com.example.data.SystemStatusBarTile
 import com.example.data.UnifiedSearchEntry
 import com.example.data.UnifiedSearchIndexPlugin
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -104,6 +102,7 @@ import com.example.ui.theme.LocalNeuPalette
 import com.example.ui.theme.NeuPalette
 import com.example.ui.theme.neuPressed
 import com.example.ui.theme.neuRaised
+import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -333,13 +332,7 @@ fun MinimalistHomePage(
     iconPaddingDp: Int = 0,
     dockShapeStyle: DockShapeStyle = DockShapeStyle.CIRCULAR_PILL,
     syncShapeToQuickLaunch: Boolean = true,
-    statusBarTelemetry: SystemStatusBarTelemetry,
-    systemBarTiles: List<SystemStatusBarTile>,
     onPullNotificationShade: () -> Unit = {},
-    onQuickLaunchSystemTile: (SystemBarTileCategory) -> Unit,
-    onHoldTileForTweak: (SystemBarTileCategory) -> Unit = {},
-    onOpenQuickSettingsCustomizer: (String?) -> Unit,
-    onOpenDimWhiteLightPopover: () -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
     onResizeQuickLaunchApp: (String, QuickLaunchIconSize) -> Unit,
     onMoveQuickLaunchApp: (String, Int) -> Unit,
@@ -430,17 +423,6 @@ fun MinimalistHomePage(
             onMoveAppToIndex = onMoveQuickLaunchAppToIndex,
             onToggleAppInQuickLaunch = onToggleAppInQuickLaunch,
             onRemoveAppFromQuickLaunch = onRemoveAppFromQuickLaunch
-        )
-
-        // 3. Bottom-Anchored Streamlined Quick Settings Bar (Tap = Toggle, Hold = Minor Tweak Popover)
-        HomeQuickSettingsSection(
-            statusBarTelemetry = statusBarTelemetry,
-            systemBarTiles = systemBarTiles,
-            dockShapeStyle = dockShapeStyle,
-            onQuickLaunchSystemTile = onQuickLaunchSystemTile,
-            onHoldTileForTweak = onHoldTileForTweak,
-            onOpenQuickSettingsCustomizer = onOpenQuickSettingsCustomizer,
-            onOpenDimWhiteLightPopover = onOpenDimWhiteLightPopover
         )
     }
 }
@@ -1353,10 +1335,13 @@ fun AlphabeticalSnapAppBrowser(
     onLaunchApp: (LaunchableApp) -> Unit,
     onToggleDockPin: (String) -> Unit,
     onToggleQuickLaunch: (String) -> Unit,
+    onOpenFileExplorer: () -> Unit = {},
+    onRevealInFileExplorer: (String) -> Unit = {},
     onBackToHome: () -> Unit
 ) {
     BackHandler(onBack = onBackToHome)
 
+    val context = LocalContext.current
     val palette = LocalNeuPalette.current
     val ecoMode = LocalBatteryEcoMode.current
     val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
@@ -1366,6 +1351,8 @@ fun AlphabeticalSnapAppBrowser(
     val actionBtnRadius = if (isCircular) 19.dp else 4.dp
 
     var searchQuery by remember { mutableStateOf("") }
+    var liveDeviceFileHits by remember { mutableStateOf<List<UnifiedSearchEntry>>(emptyList()) }
+    var isLiveFileSearching by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
 
     val safFolderLauncher = rememberLauncherForActivityResult(
@@ -1390,6 +1377,20 @@ fun AlphabeticalSnapAppBrowser(
         }
     }
 
+    // Live debounced Spotlight deep device search via the Files Plug-In
+    LaunchedEffect(searchQuery, isSearchPluginEnabled, isFileIndexingEnabled) {
+        val trimmed = searchQuery.trim()
+        if (!isSearchPluginEnabled || !isFileIndexingEnabled || trimmed.length < 2) {
+            liveDeviceFileHits = emptyList()
+            isLiveFileSearching = false
+            return@LaunchedEffect
+        }
+        isLiveFileSearching = true
+        delay(120L)
+        liveDeviceFileHits = UnifiedSearchIndexPlugin.searchDeviceFilesOnDemand(context, trimmed)
+        isLiveFileSearching = false
+    }
+
     val sortedApps = remember(allApps) {
         allApps.sortedBy { it.label.trim().lowercase() }
     }
@@ -1397,17 +1398,22 @@ fun AlphabeticalSnapAppBrowser(
         allApps.associateBy { it.id }
     }
 
-    // Real-time filtering from the single in-memory UnifiedSearchEntry list when plug-in is ON
+    // Real-time filtering from the single in-memory UnifiedSearchEntry list + live deep device hits
     val filteredUnifiedEntries = remember(
         unifiedSearchIndex,
+        liveDeviceFileHits,
         searchQuery,
         isSearchPluginEnabled,
         sortedApps
     ) {
-        if (isSearchPluginEnabled && unifiedSearchIndex.isNotEmpty()) {
-            UnifiedSearchIndexPlugin.filterInRealTime(unifiedSearchIndex, searchQuery)
+        if (isSearchPluginEnabled && (unifiedSearchIndex.isNotEmpty() || liveDeviceFileHits.isNotEmpty())) {
+            val combined = if (liveDeviceFileHits.isEmpty()) {
+                unifiedSearchIndex
+            } else {
+                (unifiedSearchIndex + liveDeviceFileHits).distinctBy { it.id }
+            }
+            UnifiedSearchIndexPlugin.filterInRealTime(combined, searchQuery)
         } else {
-            // Plug-in turned OFF: zero background index memory; simple fallback filter on in-memory app list if query typed
             val q = searchQuery.trim().lowercase()
             val matchingApps = if (q.isEmpty()) {
                 sortedApps
@@ -1431,6 +1437,31 @@ fun AlphabeticalSnapAppBrowser(
         }
     }
 
+    // Spotlight categorized results (Top Hit -> Applications -> Folders -> Documents & Files -> Media)
+    val spotlightResults = remember(
+        unifiedSearchIndex,
+        liveDeviceFileHits,
+        searchQuery,
+        isSearchPluginEnabled,
+        filteredUnifiedEntries
+    ) {
+        if (searchQuery.isBlank()) {
+            com.example.data.SpotlightSearchResult()
+        } else if (isSearchPluginEnabled) {
+            UnifiedSearchIndexPlugin.buildSpotlightResults(
+                entries = unifiedSearchIndex,
+                liveFileMatches = liveDeviceFileHits,
+                rawQuery = searchQuery
+            )
+        } else {
+            UnifiedSearchIndexPlugin.buildSpotlightResults(
+                entries = filteredUnifiedEntries,
+                liveFileMatches = emptyList(),
+                rawQuery = searchQuery
+            )
+        }
+    }
+
     val filteredAppsOnly: List<LaunchableApp> = remember(filteredUnifiedEntries, sortedApps, searchQuery) {
         val fromEntries = filteredUnifiedEntries.mapNotNull { it.launchableApp }
         if (fromEntries.isNotEmpty() || searchQuery.isNotBlank()) {
@@ -1444,9 +1475,7 @@ fun AlphabeticalSnapAppBrowser(
         unifiedSearchIndex.count { it.source == SearchEntrySource.PACKAGE_MANAGER_APP }
     }
     val indexedFileCount = remember(unifiedSearchIndex) {
-        unifiedSearchIndex.count {
-            it.source == SearchEntrySource.MEDIA_STORE_FILE || it.source == SearchEntrySource.SAF_DOCUMENT
-        }
+        unifiedSearchIndex.count { it.source != SearchEntrySource.PACKAGE_MANAGER_APP }
     }
 
     val listState = rememberLazyListState()
@@ -1479,7 +1508,7 @@ fun AlphabeticalSnapAppBrowser(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "APP DRAWER & UNIFIED SEARCH",
+                        text = "SPOTLIGHT SEARCH & APPS",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
@@ -1488,13 +1517,14 @@ fun AlphabeticalSnapAppBrowser(
                     )
                     Text(
                         text = if (isSearchPluginEnabled) {
-                            if (isIndexing) {
-                                "Indexing PackageManager + MediaStore + SAF..."
-                            } else {
-                                "Index ON · $indexedAppCount apps · $indexedFileCount files"
+                            when {
+                                isLiveFileSearching -> "Searching all device files..."
+                                isIndexing -> "Indexing apps & device files via Files Plug-In..."
+                                isFileIndexingEnabled -> "Spotlight ON · $indexedAppCount apps · $indexedFileCount device files"
+                                else -> "Apps Only · $indexedAppCount apps (Files Plug-In OFF)"
                             }
                         } else {
-                            "Search Index Plug-In OFF · Zero memory overhead"
+                            "Spotlight Plug-In OFF · Zero memory overhead"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isSearchPluginEnabled) palette.primary else palette.textMuted,
@@ -1625,11 +1655,11 @@ fun AlphabeticalSnapAppBrowser(
                     if (searchQuery.isEmpty()) {
                         Text(
                             text = if (isSearchPluginEnabled && isFileIndexingEnabled) {
-                                "Real-time search apps, MediaStore & SAF files..."
+                                "Spotlight search apps, folders & any device file..."
                             } else if (isSearchPluginEnabled) {
-                                "Real-time search indexed PackageManager apps..."
+                                "Spotlight search installed apps (Files Plug-In OFF)..."
                             } else {
-                                "Search apps (Index plug-in turned off)..."
+                                "Search apps (Spotlight plug-in OFF)..."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textMuted,
@@ -1758,7 +1788,7 @@ fun AlphabeticalSnapAppBrowser(
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = if (isFileIndexingEnabled) "FILES: ON ($indexedFileCount)" else "FILES: OFF",
+                                text = if (isFileIndexingEnabled) "FILES PLUG-IN: ON ($indexedFileCount)" else "FILES PLUG-IN: OFF",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1767,7 +1797,42 @@ fun AlphabeticalSnapAppBrowser(
                         }
                     }
 
-                    // 3. Link SAF Folder (Storage Access Framework OpenDocumentTree)
+                    // 3. Open Built-In File Explorer (indexes folders & files reliably into Search)
+                    Box(
+                        modifier = Modifier
+                            .neuRaised(
+                                palette = palette,
+                                cornerRadius = pillRadius,
+                                elevation = 2.dp,
+                                ecoMode = ecoMode,
+                                accentBorder = palette.primary.copy(alpha = 0.45f)
+                            )
+                            .clickable(onClick = onOpenFileExplorer)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .testTag("search_open_file_explorer_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = "Open built-in File Explorer",
+                                tint = palette.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "EXPLORER",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.primary
+                            )
+                        }
+                    }
+
+                    // 4. Link SAF Folder (Storage Access Framework OpenDocumentTree)
                     Box(
                         modifier = Modifier
                             .neuRaised(
@@ -1961,13 +2026,9 @@ fun AlphabeticalSnapAppBrowser(
                                             )
                                         } else {
                                             Icon(
-                                                imageVector = if (entry.source == SearchEntrySource.SAF_DOCUMENT) {
-                                                    Icons.Outlined.FolderOpen
-                                                } else {
-                                                    Icons.Outlined.Description
-                                                },
+                                                imageVector = entry.icon,
                                                 contentDescription = entry.title,
-                                                tint = palette.secondary,
+                                                tint = if (entry.isDirectory) palette.primary else palette.secondary,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
@@ -1989,7 +2050,7 @@ fun AlphabeticalSnapAppBrowser(
                 }
             }
         } else {
-            // LIST VIEW MODE: Unified Real-Time Filtered List of Installed Apps & MediaStore/SAF Files
+            // LIST VIEW MODE: macOS/iOS Spotlight Categorized Search when typing, or clean App Drawer when empty
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -1998,33 +2059,197 @@ fun AlphabeticalSnapAppBrowser(
                     .testTag("drawer_app_list"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (showUnifiedSearchResults) {
-                    items(filteredUnifiedEntries, key = { it.id }) { entry ->
-                        val resolvedApp = entry.launchableApp ?: appById[entry.id.removePrefix("app:")]
-                        if (resolvedApp != null) {
-                            AppDrawerListRow(
-                                app = resolvedApp,
-                                isPinnedToDock = resolvedApp.id in pinnedIds,
-                                isInQuickLaunch = resolvedApp.id in quickLaunchIds,
-                                iconPaddingDp = iconPaddingDp,
-                                isCircular = isCircular,
-                                rowRadius = rowRadius,
-                                actionBtnRadius = actionBtnRadius,
-                                palette = palette,
-                                ecoMode = ecoMode,
-                                onLaunchApp = { onLaunchApp(resolvedApp) },
-                                onToggleQuickLaunch = { onToggleQuickLaunch(resolvedApp.id) },
-                                onToggleDockPin = { onToggleDockPin(resolvedApp.id) }
-                            )
-                        } else {
-                            UnifiedFileSearchListRow(
-                                entry = entry,
-                                isCircular = isCircular,
-                                rowRadius = rowRadius,
-                                palette = palette,
-                                ecoMode = ecoMode,
-                                onOpenFile = { onOpenSearchEntry(entry) }
-                            )
+                if (searchQuery.isNotBlank()) {
+                    if (spotlightResults.totalCount == 0) {
+                        item(key = "spotlight_empty") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neuPressed(
+                                        palette = palette,
+                                        cornerRadius = headerCardRadius,
+                                        ecoMode = ecoMode
+                                    )
+                                    .padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "No Spotlight matches for \"$searchQuery\"",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = if (isFileIndexingEnabled) {
+                                        "Try another filename, extension (pdf, jpg, mp3), or open File Explorer to mount extra SAF folders."
+                                    } else {
+                                        "Turn ON the Files Plug-In above to search files & folders across the device."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        // 1. TOP HIT (macOS / iOS Spotlight style)
+                        val hit = spotlightResults.topHit
+                        if (hit != null) {
+                            item(key = "spotlight_header_top_hit") {
+                                SpotlightSectionHeader(
+                                    title = "TOP HIT",
+                                    count = 1,
+                                    palette = palette
+                                )
+                            }
+                            item(key = "spotlight_top_hit_${hit.id}") {
+                                val hitApp = hit.launchableApp ?: appById[hit.id.removePrefix("app:")]
+                                if (hitApp != null) {
+                                    AppDrawerListRow(
+                                        app = hitApp,
+                                        isPinnedToDock = hitApp.id in pinnedIds,
+                                        isInQuickLaunch = hitApp.id in quickLaunchIds,
+                                        iconPaddingDp = iconPaddingDp,
+                                        isCircular = isCircular,
+                                        rowRadius = rowRadius,
+                                        actionBtnRadius = actionBtnRadius,
+                                        palette = palette,
+                                        ecoMode = ecoMode,
+                                        onLaunchApp = { onLaunchApp(hitApp) },
+                                        onToggleQuickLaunch = { onToggleQuickLaunch(hitApp.id) },
+                                        onToggleDockPin = { onToggleDockPin(hitApp.id) }
+                                    )
+                                } else {
+                                    UnifiedFileSearchListRow(
+                                        entry = hit,
+                                        isTopHit = true,
+                                        isCircular = isCircular,
+                                        rowRadius = rowRadius,
+                                        palette = palette,
+                                        ecoMode = ecoMode,
+                                        onOpenFile = {
+                                            if (hit.isDirectory && hit.parentDirectoryPath != null) {
+                                                onRevealInFileExplorer(hit.parentDirectoryPath)
+                                            } else {
+                                                onOpenSearchEntry(hit)
+                                            }
+                                        },
+                                        onRevealInExplorer = hit.parentDirectoryPath?.let { dirPath ->
+                                            { onRevealInFileExplorer(dirPath) }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2. APPLICATIONS
+                        if (spotlightResults.apps.isNotEmpty()) {
+                            item(key = "spotlight_header_apps") {
+                                SpotlightSectionHeader(
+                                    title = "APPLICATIONS",
+                                    count = spotlightResults.apps.size,
+                                    palette = palette
+                                )
+                            }
+                            items(spotlightResults.apps, key = { "spot_app_${it.id}" }) { entry ->
+                                val resolvedApp = entry.launchableApp ?: appById[entry.id.removePrefix("app:")]
+                                if (resolvedApp != null) {
+                                    AppDrawerListRow(
+                                        app = resolvedApp,
+                                        isPinnedToDock = resolvedApp.id in pinnedIds,
+                                        isInQuickLaunch = resolvedApp.id in quickLaunchIds,
+                                        iconPaddingDp = iconPaddingDp,
+                                        isCircular = isCircular,
+                                        rowRadius = rowRadius,
+                                        actionBtnRadius = actionBtnRadius,
+                                        palette = palette,
+                                        ecoMode = ecoMode,
+                                        onLaunchApp = { onLaunchApp(resolvedApp) },
+                                        onToggleQuickLaunch = { onToggleQuickLaunch(resolvedApp.id) },
+                                        onToggleDockPin = { onToggleDockPin(resolvedApp.id) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3. FOLDERS
+                        if (spotlightResults.folders.isNotEmpty()) {
+                            item(key = "spotlight_header_folders") {
+                                SpotlightSectionHeader(
+                                    title = "FOLDERS",
+                                    count = spotlightResults.folders.size,
+                                    palette = palette
+                                )
+                            }
+                            items(spotlightResults.folders, key = { "spot_folder_${it.id}" }) { entry ->
+                                UnifiedFileSearchListRow(
+                                    entry = entry,
+                                    isTopHit = false,
+                                    isCircular = isCircular,
+                                    rowRadius = rowRadius,
+                                    palette = palette,
+                                    ecoMode = ecoMode,
+                                    onOpenFile = {
+                                        val dir = entry.parentDirectoryPath ?: entry.filePath
+                                        if (dir != null) onRevealInFileExplorer(dir) else onOpenFileExplorer()
+                                    },
+                                    onRevealInExplorer = {
+                                        val dir = entry.parentDirectoryPath ?: entry.filePath
+                                        if (dir != null) onRevealInFileExplorer(dir) else onOpenFileExplorer()
+                                    }
+                                )
+                            }
+                        }
+
+                        // 4. DOCUMENTS & FILES
+                        if (spotlightResults.documentsAndFiles.isNotEmpty()) {
+                            item(key = "spotlight_header_docs") {
+                                SpotlightSectionHeader(
+                                    title = "DOCUMENTS & FILES",
+                                    count = spotlightResults.documentsAndFiles.size,
+                                    palette = palette
+                                )
+                            }
+                            items(spotlightResults.documentsAndFiles, key = { "spot_doc_${it.id}" }) { entry ->
+                                UnifiedFileSearchListRow(
+                                    entry = entry,
+                                    isTopHit = false,
+                                    isCircular = isCircular,
+                                    rowRadius = rowRadius,
+                                    palette = palette,
+                                    ecoMode = ecoMode,
+                                    onOpenFile = { onOpenSearchEntry(entry) },
+                                    onRevealInExplorer = entry.parentDirectoryPath?.let { dirPath ->
+                                        { onRevealInFileExplorer(dirPath) }
+                                    }
+                                )
+                            }
+                        }
+
+                        // 5. MEDIA
+                        if (spotlightResults.media.isNotEmpty()) {
+                            item(key = "spotlight_header_media") {
+                                SpotlightSectionHeader(
+                                    title = "MEDIA",
+                                    count = spotlightResults.media.size,
+                                    palette = palette
+                                )
+                            }
+                            items(spotlightResults.media, key = { "spot_media_${it.id}" }) { entry ->
+                                UnifiedFileSearchListRow(
+                                    entry = entry,
+                                    isTopHit = false,
+                                    isCircular = isCircular,
+                                    rowRadius = rowRadius,
+                                    palette = palette,
+                                    ecoMode = ecoMode,
+                                    onOpenFile = { onOpenSearchEntry(entry) },
+                                    onRevealInExplorer = entry.parentDirectoryPath?.let { dirPath ->
+                                        { onRevealInFileExplorer(dirPath) }
+                                    }
+                                )
+                            }
                         }
                     }
                 } else {
@@ -2047,6 +2272,36 @@ fun AlphabeticalSnapAppBrowser(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SpotlightSectionHeader(
+    title: String,
+    count: Int,
+    palette: NeuPalette
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            color = palette.primary
+        )
+        Text(
+            text = "$count",
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 9.sp,
+            color = palette.textMuted
+        )
     }
 }
 
@@ -2204,15 +2459,16 @@ private fun AppDrawerListRow(
 @Composable
 private fun UnifiedFileSearchListRow(
     entry: UnifiedSearchEntry,
+    isTopHit: Boolean = false,
     isCircular: Boolean,
     rowRadius: Dp,
     palette: NeuPalette,
     ecoMode: Boolean,
-    onOpenFile: () -> Unit
+    onOpenFile: () -> Unit,
+    onRevealInExplorer: (() -> Unit)? = null
 ) {
     val rowWellCorner = if (isCircular) 21.dp else 4.dp
     val badgeRadius = if (isCircular) 50.dp else 4.dp
-    val isSaf = entry.source == SearchEntrySource.SAF_DOCUMENT
 
     Row(
         modifier = Modifier
@@ -2220,11 +2476,12 @@ private fun UnifiedFileSearchListRow(
             .neuRaised(
                 palette = palette,
                 cornerRadius = rowRadius,
-                elevation = 3.dp,
-                ecoMode = ecoMode
+                elevation = if (isTopHit) 5.dp else 3.dp,
+                ecoMode = ecoMode,
+                accentBorder = if (isTopHit) palette.primary.copy(alpha = 0.65f) else null
             )
             .clickable(onClick = onOpenFile)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("unified_file_row_${entry.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -2236,19 +2493,23 @@ private fun UnifiedFileSearchListRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .neuPressed(
                         palette = palette,
                         cornerRadius = rowWellCorner,
                         ecoMode = ecoMode,
-                        accentBorder = palette.secondary.copy(alpha = 0.5f)
+                        accentBorder = if (entry.isDirectory || isTopHit) {
+                            palette.primary.copy(alpha = 0.55f)
+                        } else {
+                            palette.secondary.copy(alpha = 0.45f)
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isSaf) Icons.Outlined.FolderOpen else Icons.Outlined.Description,
+                    imageVector = entry.icon,
                     contentDescription = entry.title,
-                    tint = palette.secondary,
+                    tint = if (entry.isDirectory || isTopHit) palette.primary else palette.secondary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -2272,23 +2533,52 @@ private fun UnifiedFileSearchListRow(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .neuPressed(
-                    palette = palette,
-                    cornerRadius = badgeRadius,
-                    ecoMode = ecoMode
-                )
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = if (isSaf) "SAF" else "MEDIA",
-                fontFamily = JetBrainsMonoFamily,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = palette.secondary
-            )
+            if (onRevealInExplorer != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .minimumInteractiveComponentSize()
+                        .neuRaised(
+                            palette = palette,
+                            cornerRadius = badgeRadius,
+                            elevation = 2.dp,
+                            ecoMode = ecoMode
+                        )
+                        .clickable(onClick = onRevealInExplorer)
+                        .testTag("spotlight_reveal_explorer_${entry.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = "Reveal in File Explorer",
+                        tint = palette.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .neuPressed(
+                        palette = palette,
+                        cornerRadius = badgeRadius,
+                        ecoMode = ecoMode
+                    )
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = entry.source.badge,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (entry.isDirectory) palette.primary else palette.secondary
+                )
+            }
         }
     }
 }

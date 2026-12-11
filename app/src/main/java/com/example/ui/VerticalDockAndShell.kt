@@ -1,10 +1,6 @@
 package com.example.ui
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -45,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -96,6 +93,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,7 +113,6 @@ import com.example.data.DockShapeStyle
 import com.example.data.DockSide
 import com.example.data.LaunchableApp
 import com.example.data.LauncherProfile
-import com.example.data.SystemBarTileCategory
 import com.example.data.SystemStatusBarHelper
 import com.example.data.UiState
 import com.example.data.UnifiedSearchIndexPlugin
@@ -171,86 +169,12 @@ fun LauncherRootShell(
     val unifiedSearchIndex by UnifiedSearchIndexPlugin.unifiedIndex.collectAsStateWithLifecycle()
     val linkedSafTreeUris by UnifiedSearchIndexPlugin.linkedSafTreeUris.collectAsStateWithLifecycle()
 
-    val mobile5GMode by SystemStatusBarHelper.mobile5GMode.collectAsStateWithLifecycle()
-    val isTorchOn by SystemStatusBarHelper.isTorchOn.collectAsStateWithLifecycle()
-    val isDimWhiteLightOn by SystemStatusBarHelper.isDimWhiteLightOn.collectAsStateWithLifecycle()
-    val dimWhiteLightLevel by SystemStatusBarHelper.dimWhiteLightLevel.collectAsStateWithLifecycle()
-    val isExtraDimNightModeOn by SystemStatusBarHelper.isExtraDimNightModeOn.collectAsStateWithLifecycle()
-    val ringerState by SystemStatusBarHelper.ringerState.collectAsStateWithLifecycle()
-    val activeToggledCategories by SystemStatusBarHelper.activeToggledCategories.collectAsStateWithLifecycle()
-    val enabledQuickSettingCategories by SystemStatusBarHelper.enabledCategories.collectAsStateWithLifecycle()
-
     // Passive Battery Telemetry & Clock Epoch Millis updated strictly via system BroadcastReceiver (zero polling)
     var passiveBatteryTelemetry by remember {
         mutableStateOf(DeviceLauncherHelper.readBatteryTelemetry(context))
     }
     var currentClockEpochMillis by remember {
         mutableLongStateOf(System.currentTimeMillis())
-    }
-
-    var baseTelemetry by remember {
-        mutableStateOf(
-            SystemStatusBarHelper.readStatusBarTelemetry(context, passiveBatteryTelemetry)
-        )
-    }
-    val statusBarTelemetry = remember(
-        baseTelemetry,
-        passiveBatteryTelemetry,
-        mobile5GMode,
-        isTorchOn,
-        isDimWhiteLightOn,
-        dimWhiteLightLevel,
-        isExtraDimNightModeOn,
-        ringerState,
-        activeToggledCategories
-    ) {
-        baseTelemetry.copy(
-            batteryPercentage = passiveBatteryTelemetry.percentage,
-            isCharging = passiveBatteryTelemetry.charging,
-            ringerState = ringerState,
-            mobile5GMode = mobile5GMode,
-            isTorchOn = isTorchOn,
-            isDimWhiteLightOn = isDimWhiteLightOn,
-            dimWhiteLightLevel = dimWhiteLightLevel,
-            isExtraDimNightModeOn = isExtraDimNightModeOn,
-            activeToggledCategories = activeToggledCategories
-        )
-    }
-    val systemBarTiles = remember(statusBarTelemetry, enabledQuickSettingCategories) {
-        SystemStatusBarHelper.buildEnabledQuickSettingsTiles(
-            telemetry = statusBarTelemetry,
-            enabledList = enabledQuickSettingCategories
-        )
-    }
-    val allQuickSettingsTiles = remember(statusBarTelemetry) {
-        SystemStatusBarHelper.buildAllQuickSettingsTiles(statusBarTelemetry)
-    }
-
-    // Action-triggered runtime permission handler: NEVER invoked on app startup; ONLY triggered directly by user UI interactions
-    var pendingPermissionInteraction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val runtimePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        val deferredAction = pendingPermissionInteraction
-        pendingPermissionInteraction = null
-        if (isGranted) {
-            deferredAction?.invoke()
-        } else {
-            deferredAction?.invoke()
-            viewModel.showBannerMessage("Permission optional · Continuing with in-app mode")
-        }
-    }
-
-    val runWithInteractionPermission: (Boolean, () -> Unit) -> Unit = { requiresNotificationPerm, action ->
-        if (requiresNotificationPerm &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            SystemStatusBarHelper.needsNotificationRuntimePermission(context)
-        ) {
-            pendingPermissionInteraction = action
-            runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            action()
-        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -272,7 +196,6 @@ fun LauncherRootShell(
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.onAppForegrounded()
                     currentClockEpochMillis = System.currentTimeMillis()
-                    baseTelemetry = SystemStatusBarHelper.readStatusBarTelemetry(context, passiveBatteryTelemetry)
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     viewModel.onAppBackgrounded()
@@ -296,6 +219,8 @@ fun LauncherRootShell(
 
     var isAnkiStudioOpen by remember { mutableStateOf(false) }
     var isAlphabetBrowserOpen by remember { mutableStateOf(false) }
+    var isFileExplorerOpen by remember { mutableStateOf(false) }
+    var explorerInitialDirectoryPath by remember { mutableStateOf<String?>(null) }
     var autoFocusDrawerSearch by remember { mutableStateOf(false) }
     var isReachabilityActive by remember { mutableStateOf(false) }
 
@@ -304,10 +229,6 @@ fun LauncherRootShell(
     var showCardEditorModal by remember { mutableStateOf(false) }
     var showPackageHubModal by remember { mutableStateOf(false) }
     var showPomodoroPopover by remember { mutableStateOf(false) }
-    var showNotificationPopover by remember { mutableStateOf(false) }
-    var showDimWhiteLightPopover by remember { mutableStateOf(false) }
-    var activeTweakCategory by remember { mutableStateOf<SystemBarTileCategory?>(null) }
-    var selectedTileId by remember { mutableStateOf<String?>(null) }
     var editingCard by remember { mutableStateOf<AnkiFlashcard?>(null) }
 
     val nowMillis = System.currentTimeMillis()
@@ -336,24 +257,33 @@ fun LauncherRootShell(
 
     val openAppDrawerAndSearch: (Boolean) -> Unit = { focusSearch ->
         isAnkiStudioOpen = false
+        isFileExplorerOpen = false
         autoFocusDrawerSearch = focusSearch
         isAlphabetBrowserOpen = true
+    }
+
+    val openFileExplorer: () -> Unit = {
+        isAnkiStudioOpen = false
+        isAlphabetBrowserOpen = false
+        autoFocusDrawerSearch = false
+        isFileExplorerOpen = true
     }
 
     // Universal Back Dispatcher integrated into the circular Home button (Double-Tap = Back)
     val performUniversalBack: () -> Unit = {
         when {
-            activeTweakCategory != null -> activeTweakCategory = null
-            showDimWhiteLightPopover -> showDimWhiteLightPopover = false
             showHomePillHoldPopover -> showHomePillHoldPopover = false
             showPomodoroPopover -> showPomodoroPopover = false
-            showNotificationPopover -> showNotificationPopover = false
             showCardEditorModal -> showCardEditorModal = false
             showPackageHubModal -> showPackageHubModal = false
             showSettingsModal -> showSettingsModal = false
             isReachabilityActive -> {
                 isReachabilityActive = false
                 viewModel.showBannerMessage("Exited One-Handed Reachability")
+            }
+            isFileExplorerOpen -> {
+                isFileExplorerOpen = false
+                viewModel.showBannerMessage("Back · Returned to Home")
             }
             isAlphabetBrowserOpen -> {
                 isAlphabetBrowserOpen = false
@@ -382,14 +312,14 @@ fun LauncherRootShell(
                 .fillMaxSize()
                 .background(palette.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .pointerInput(isAnkiStudioOpen, isAlphabetBrowserOpen) {
+                .pointerInput(isAnkiStudioOpen, isAlphabetBrowserOpen, isFileExplorerOpen) {
                     detectHorizontalDragGestures(
                         onDragStart = { horizontalDragDelta = 0f },
                         onHorizontalDrag = { _, dragAmount ->
                             horizontalDragDelta += dragAmount
                         },
                         onDragEnd = {
-                            if (!isAnkiStudioOpen && !isAlphabetBrowserOpen && horizontalDragDelta < -90f) {
+                            if (!isAnkiStudioOpen && !isAlphabetBrowserOpen && !isFileExplorerOpen && horizontalDragDelta < -90f) {
                                 isAnkiStudioOpen = true
                             } else if (isAnkiStudioOpen && horizontalDragDelta > 90f) {
                                 isAnkiStudioOpen = false
@@ -414,6 +344,7 @@ fun LauncherRootShell(
                         iconPaddingDp = iconPaddingDp,
                         isAnkiStudioOpen = isAnkiStudioOpen,
                         isAlphabetBrowserOpen = isAlphabetBrowserOpen,
+                        isFileExplorerOpen = isFileExplorerOpen,
                         isReachabilityActive = isReachabilityActive,
                         dueCardsCount = dueCardsCount,
                         selectedDeck = selectedDeck,
@@ -421,13 +352,21 @@ fun LauncherRootShell(
                         ankiDockOrder = ankiDockOrder,
                         bottomDockItemIds = normalizedBottomDockItems,
                         allApps = allApps,
-                        onToggleAnkiStudio = { isAnkiStudioOpen = !isAnkiStudioOpen },
+                        onToggleAnkiStudio = {
+                            isAlphabetBrowserOpen = false
+                            isFileExplorerOpen = false
+                            isAnkiStudioOpen = !isAnkiStudioOpen
+                        },
                         onCycleAnkiDeck = {
+                            isAlphabetBrowserOpen = false
+                            isFileExplorerOpen = false
                             isAnkiStudioOpen = true
                             viewModel.cycleNextDeck(availableDecks)
                         },
                         onQuickFlipAnkiCard = {
                             if (!isAnkiStudioOpen) {
+                                isAlphabetBrowserOpen = false
+                                isFileExplorerOpen = false
                                 isAnkiStudioOpen = true
                             } else {
                                 viewModel.flipCard()
@@ -446,6 +385,7 @@ fun LauncherRootShell(
                         onTapHomePill = {
                             isAnkiStudioOpen = false
                             isAlphabetBrowserOpen = false
+                            isFileExplorerOpen = false
                             autoFocusDrawerSearch = false
                             isReachabilityActive = false
                         },
@@ -475,6 +415,13 @@ fun LauncherRootShell(
                                 openAppDrawerAndSearch(true)
                             }
                         },
+                        onTapFileExplorer = {
+                            if (isFileExplorerOpen) {
+                                isFileExplorerOpen = false
+                            } else {
+                                openFileExplorer()
+                            }
+                        },
                         onOpenPomodoroPopover = { showPomodoroPopover = !showPomodoroPopover },
                         onTogglePomodoroPlayPause = { viewModel.togglePomodoroRunning() },
                         onLaunchApp = { app ->
@@ -484,6 +431,11 @@ fun LauncherRootShell(
                         },
                         onMoveBottomDockItem = { itemId, delta ->
                             viewModel.moveAppInDock(itemId, delta)
+                        },
+                        onOpen5gOnlyShortcut = {
+                            SystemStatusBarHelper.open5gNrOnlyRadioInfoScreen(context) { notice ->
+                                viewModel.showBannerMessage(notice)
+                            }
                         },
                         onOpenSettings = { showSettingsModal = true }
                     )
@@ -710,9 +662,57 @@ fun LauncherRootShell(
                                         onToggleQuickLaunch = { appId ->
                                             DeviceLauncherHelper.toggleAppInQuickLaunch(context, appId)
                                         },
+                                        onOpenFileExplorer = openFileExplorer,
+                                        onRevealInFileExplorer = { dirPath ->
+                                            explorerInitialDirectoryPath = dirPath
+                                            openFileExplorer()
+                                        },
                                         onBackToHome = {
                                             isAlphabetBrowserOpen = false
                                             autoFocusDrawerSearch = false
+                                        }
+                                    )
+                                }
+
+                                isFileExplorerOpen -> {
+                                    LauncherFileExplorerPage(
+                                        dockShapeStyle = dockShapeStyle,
+                                        isSearchPluginEnabled = isSearchPluginEnabled,
+                                        isFileIndexingEnabled = isFileIndexingEnabled,
+                                        isIndexing = isSearchIndexing,
+                                        unifiedSearchIndex = unifiedSearchIndex,
+                                        linkedSafTreeUris = linkedSafTreeUris,
+                                        initialDirectoryPath = explorerInitialDirectoryPath,
+                                        onConsumeInitialDirectoryPath = {
+                                            explorerInitialDirectoryPath = null
+                                        },
+                                        onToggleFileIndexing = { enabled ->
+                                            UnifiedSearchIndexPlugin.setFileIndexingEnabled(context, enabled) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
+                                        onLinkSafFolderUri = { treeUri ->
+                                            UnifiedSearchIndexPlugin.addSafDirectoryTree(context, treeUri) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
+                                        onRemoveSafFolderUri = { uriString ->
+                                            UnifiedSearchIndexPlugin.removeSafDirectoryTree(context, uriString) { notice ->
+                                                viewModel.showBannerMessage(notice)
+                                            }
+                                        },
+                                        onRefreshSearchIndex = {
+                                            UnifiedSearchIndexPlugin.refreshIndexAsync(context, forceRebuild = true)
+                                            viewModel.showBannerMessage("Synced File Explorer into Spotlight Files Plug-In")
+                                        },
+                                        onShowNotice = { notice ->
+                                            viewModel.showBannerMessage(notice)
+                                        },
+                                        onOpenUnifiedSearch = {
+                                            openAppDrawerAndSearch(true)
+                                        },
+                                        onBackToHome = {
+                                            isFileExplorerOpen = false
                                         }
                                     )
                                 }
@@ -728,38 +728,10 @@ fun LauncherRootShell(
                                         iconPaddingDp = iconPaddingDp,
                                         dockShapeStyle = dockShapeStyle,
                                         syncShapeToQuickLaunch = syncShapeToQuickLaunch,
-                                        statusBarTelemetry = statusBarTelemetry,
-                                        systemBarTiles = systemBarTiles,
                                         onPullNotificationShade = {
                                             SystemStatusBarHelper.pullDownSystemNotifications(context) { notice ->
                                                 viewModel.showBannerMessage(notice)
                                             }
-                                        },
-                                        onQuickLaunchSystemTile = { category ->
-                                            val needsNotifPerm = category == SystemBarTileCategory.NOTIFICATION_HISTORY
-                                            runWithInteractionPermission(needsNotifPerm) {
-                                                if (category == SystemBarTileCategory.DND_MODES &&
-                                                    !SystemStatusBarHelper.hasDndPolicyAccess(context)
-                                                ) {
-                                                    SystemStatusBarHelper.requestDndPolicyAccessFromUserInteraction(context) { notice ->
-                                                        viewModel.showBannerMessage(notice)
-                                                    }
-                                                } else {
-                                                    SystemStatusBarHelper.launchSystemBarAction(context, category) { notice ->
-                                                        viewModel.showBannerMessage(notice)
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onHoldTileForTweak = { category ->
-                                            activeTweakCategory = category
-                                        },
-                                        onOpenQuickSettingsCustomizer = { tileId ->
-                                            selectedTileId = tileId
-                                            showNotificationPopover = true
-                                        },
-                                        onOpenDimWhiteLightPopover = {
-                                            activeTweakCategory = SystemBarTileCategory.DIM_WHITE_LIGHT
                                         },
                                         onLaunchApp = { app ->
                                             DeviceLauncherHelper.launchApp(context, app) { notice ->
@@ -799,6 +771,7 @@ fun LauncherRootShell(
                         iconPaddingDp = iconPaddingDp,
                         isAnkiStudioOpen = isAnkiStudioOpen,
                         isAlphabetBrowserOpen = isAlphabetBrowserOpen,
+                        isFileExplorerOpen = isFileExplorerOpen,
                         isReachabilityActive = isReachabilityActive,
                         dueCardsCount = dueCardsCount,
                         selectedDeck = selectedDeck,
@@ -806,13 +779,21 @@ fun LauncherRootShell(
                         ankiDockOrder = ankiDockOrder,
                         bottomDockItemIds = normalizedBottomDockItems,
                         allApps = allApps,
-                        onToggleAnkiStudio = { isAnkiStudioOpen = !isAnkiStudioOpen },
+                        onToggleAnkiStudio = {
+                            isAlphabetBrowserOpen = false
+                            isFileExplorerOpen = false
+                            isAnkiStudioOpen = !isAnkiStudioOpen
+                        },
                         onCycleAnkiDeck = {
+                            isAlphabetBrowserOpen = false
+                            isFileExplorerOpen = false
                             isAnkiStudioOpen = true
                             viewModel.cycleNextDeck(availableDecks)
                         },
                         onQuickFlipAnkiCard = {
                             if (!isAnkiStudioOpen) {
+                                isAlphabetBrowserOpen = false
+                                isFileExplorerOpen = false
                                 isAnkiStudioOpen = true
                             } else {
                                 viewModel.flipCard()
@@ -831,6 +812,7 @@ fun LauncherRootShell(
                         onTapHomePill = {
                             isAnkiStudioOpen = false
                             isAlphabetBrowserOpen = false
+                            isFileExplorerOpen = false
                             autoFocusDrawerSearch = false
                             isReachabilityActive = false
                         },
@@ -860,6 +842,13 @@ fun LauncherRootShell(
                                 openAppDrawerAndSearch(true)
                             }
                         },
+                        onTapFileExplorer = {
+                            if (isFileExplorerOpen) {
+                                isFileExplorerOpen = false
+                            } else {
+                                openFileExplorer()
+                            }
+                        },
                         onOpenPomodoroPopover = { showPomodoroPopover = !showPomodoroPopover },
                         onTogglePomodoroPlayPause = { viewModel.togglePomodoroRunning() },
                         onLaunchApp = { app ->
@@ -869,6 +858,11 @@ fun LauncherRootShell(
                         },
                         onMoveBottomDockItem = { itemId, delta ->
                             viewModel.moveAppInDock(itemId, delta)
+                        },
+                        onOpen5gOnlyShortcut = {
+                            SystemStatusBarHelper.open5gNrOnlyRadioInfoScreen(context) { notice ->
+                                viewModel.showBannerMessage(notice)
+                            }
                         },
                         onOpenSettings = { showSettingsModal = true }
                     )
@@ -911,104 +905,6 @@ fun LauncherRootShell(
                         showSettingsModal = true
                     },
                     onDismiss = { showHomePillHoldPopover = false }
-                )
-            }
-
-            // Dock-Side Anchored Hold-to-Tweak Popover for any Quick Settings button
-            val heldCategory = activeTweakCategory
-            if (heldCategory != null) {
-                QuickSettingTweakPopover(
-                    category = heldCategory,
-                    statusBarTelemetry = statusBarTelemetry,
-                    enabledCategories = enabledQuickSettingCategories.toSet(),
-                    dockSide = dockSide,
-                    dockShapeStyle = dockShapeStyle,
-                    onTogglePrimary = {
-                        SystemStatusBarHelper.launchSystemBarAction(context, heldCategory) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onSelect5GMode = { targetMode ->
-                        SystemStatusBarHelper.setMobileData5GMode(
-                            context = context,
-                            targetMode = targetMode,
-                            openSystemNetworkSettings = false
-                        ) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onOpen5gRadioInfo = {
-                        activeTweakCategory = null
-                        SystemStatusBarHelper.open5gNrOnlyRadioInfoScreen(context) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onSelectDimLevel = { level ->
-                        SystemStatusBarHelper.setDimWhiteLightLevel(context, level) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onSelectRingerState = { ringer ->
-                        SystemStatusBarHelper.setRingerState(context, ringer) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onOpenSystemSettingsForTile = { category ->
-                        activeTweakCategory = null
-                        SystemStatusBarHelper.openSystemSettingsForTile(context, category) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onTogglePinInBar = { category ->
-                        SystemStatusBarHelper.toggleQuickSettingTileInDock(context, category) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onOpenAllTilesCustomizer = {
-                        val id = heldCategory.id
-                        activeTweakCategory = null
-                        selectedTileId = id
-                        showNotificationPopover = true
-                    },
-                    onDismiss = { activeTweakCategory = null }
-                )
-            }
-
-            // Floating Neuromorphic Quick Settings Hub & Customization Modal
-            if (showNotificationPopover) {
-                NotificationDockPopover(
-                    statusBarTelemetry = statusBarTelemetry,
-                    allQuickSettingsTiles = allQuickSettingsTiles,
-                    enabledCategories = enabledQuickSettingCategories.toSet(),
-                    selectedTileId = selectedTileId,
-                    dockSide = dockSide,
-                    dockShapeStyle = dockShapeStyle,
-                    onDismiss = { showNotificationPopover = false },
-                    onLaunchSystemTile = { category ->
-                        SystemStatusBarHelper.launchSystemBarAction(context, category) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onOpenDimWhiteLightPopover = {
-                        showNotificationPopover = false
-                        activeTweakCategory = SystemBarTileCategory.DIM_WHITE_LIGHT
-                    },
-                    onToggleTileInDock = { category ->
-                        SystemStatusBarHelper.toggleQuickSettingTileInDock(context, category) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onOpen5gRadioInfo = {
-                        showNotificationPopover = false
-                        SystemStatusBarHelper.open5gNrOnlyRadioInfoScreen(context) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onResetDefaultTiles = {
-                        SystemStatusBarHelper.resetDefaultQuickSettingsTiles(context) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    }
                 )
             }
 
@@ -1143,41 +1039,6 @@ fun LauncherRootShell(
                     }
                 )
             }
-
-            // Night / Reading Mode ("Extra Dim") low-glare reading overlay equivalent
-            if (isExtraDimNightModeOn) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFF0A0908).copy(alpha = (0.18f + dimWhiteLightLevel * 0.45f).coerceIn(0.20f, 0.52f)))
-                        .testTag("extra_dim_night_screen_veil")
-                )
-            }
-
-            // Soft Dim White Light reading lamp screen filter ONLY (clutter-free)
-            if (isDimWhiteLightOn) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFFF6F2EA).copy(alpha = (dimWhiteLightLevel * 0.42f).coerceIn(0.06f, 0.34f)))
-                        .testTag("dim_white_light_screen_veil")
-                )
-            }
-
-            if (showDimWhiteLightPopover) {
-                DimWhiteLightLevelPopover(
-                    currentLevel = dimWhiteLightLevel,
-                    isDimWhiteLightOn = isDimWhiteLightOn,
-                    dockSide = dockSide,
-                    dockShapeStyle = dockShapeStyle,
-                    onSelectLevel = { level ->
-                        SystemStatusBarHelper.setDimWhiteLightLevel(context, level) { notice ->
-                            viewModel.showBannerMessage(notice)
-                        }
-                    },
-                    onDismiss = { showDimWhiteLightPopover = false }
-                )
-            }
         }
     }
 }
@@ -1198,6 +1059,7 @@ private fun VerticalDockColumn(
     iconPaddingDp: Int,
     isAnkiStudioOpen: Boolean,
     isAlphabetBrowserOpen: Boolean,
+    isFileExplorerOpen: Boolean,
     isReachabilityActive: Boolean,
     dueCardsCount: Int,
     selectedDeck: String,
@@ -1218,10 +1080,12 @@ private fun VerticalDockColumn(
     onSwipeUpHomePillReachability: () -> Unit,
     onHoldHomePill: () -> Unit,
     onTapSearchBelowHome: () -> Unit,
+    onTapFileExplorer: () -> Unit,
     onOpenPomodoroPopover: () -> Unit,
     onTogglePomodoroPlayPause: () -> Unit,
     onLaunchApp: (LaunchableApp) -> Unit,
     onMoveBottomDockItem: (String, Int) -> Unit,
+    onOpen5gOnlyShortcut: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val palette = LocalNeuPalette.current
@@ -1301,7 +1165,7 @@ private fun VerticalDockColumn(
             HomeAlphabetSnapPill(
                 condensed = condensedThumbDock,
                 dockSide = dockSide,
-                isHomeActive = !isAnkiStudioOpen && !isAlphabetBrowserOpen,
+                isHomeActive = !isAnkiStudioOpen && !isAlphabetBrowserOpen && !isFileExplorerOpen,
                 isAlphabetBrowserOpen = isAlphabetBrowserOpen,
                 isReachabilityActive = isReachabilityActive,
                 onTapHome = onTapHomePill,
@@ -1318,6 +1182,14 @@ private fun VerticalDockColumn(
                 dockShapeStyle = dockShapeStyle,
                 isActive = isAlphabetBrowserOpen,
                 onClick = onTapSearchBelowHome
+            )
+
+            // 2C. BUILT-IN FILE EXPLORER BUTTON (Indexes files reliably into Unified Search)
+            DockFilesButton(
+                condensed = condensedThumbDock,
+                dockShapeStyle = dockShapeStyle,
+                isActive = isFileExplorerOpen,
+                onClick = onTapFileExplorer
             )
 
             // 3. BOTTOM CLUSTER: Responsive-Size Vertical Dock
@@ -1346,30 +1218,96 @@ private fun VerticalDockColumn(
             )
         }
 
-        // Very subtle Launcher Settings button tucked at the lower corner of the dock
+        // Very subtle 5G Only shortcut & Launcher Settings buttons tucked side-by-side at the bottom of the dock
         val subtleBtnSize = if (condensedThumbDock) 24.dp else 26.dp
         val subtleBtnRadius = if (dockShapeStyle == DockShapeStyle.CIRCULAR_PILL) subtleBtnSize / 2f else 4.dp
-        Box(
+        Row(
             modifier = Modifier
                 .align(if (dockSide == DockSide.RIGHT) Alignment.BottomEnd else Alignment.BottomStart)
-                .padding(bottom = 2.dp, start = 2.dp, end = 2.dp)
-                .size(subtleBtnSize)
-                .neuPressed(
-                    palette = palette,
-                    cornerRadius = subtleBtnRadius,
-                    ecoMode = ecoMode,
-                    accentBorder = palette.borderSubtle.copy(alpha = 0.25f)
-                )
-                .clickable(onClick = onOpenSettings)
-                .testTag("dock_settings_button"),
-            contentAlignment = Alignment.Center
+                .padding(bottom = 2.dp, start = 2.dp, end = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (condensedThumbDock) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Tune,
-                contentDescription = "Launcher settings",
-                tint = palette.textMuted.copy(alpha = 0.52f),
-                modifier = Modifier.size(if (condensedThumbDock) 12.dp else 13.dp)
-            )
+            if (dockSide == DockSide.RIGHT) {
+                Box(
+                    modifier = Modifier
+                        .size(subtleBtnSize)
+                        .neuPressed(
+                            palette = palette,
+                            cornerRadius = subtleBtnRadius,
+                            ecoMode = ecoMode,
+                            accentBorder = palette.borderSubtle.copy(alpha = 0.25f)
+                        )
+                        .clickable(onClick = onOpen5gOnlyShortcut)
+                        .testTag("dock_5g_only_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "5G",
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (condensedThumbDock) 8.sp else 8.5.sp,
+                            lineHeight = 9.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        color = palette.textMuted.copy(alpha = 0.62f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(subtleBtnSize)
+                    .neuPressed(
+                        palette = palette,
+                        cornerRadius = subtleBtnRadius,
+                        ecoMode = ecoMode,
+                        accentBorder = palette.borderSubtle.copy(alpha = 0.25f)
+                    )
+                    .clickable(onClick = onOpenSettings)
+                    .testTag("dock_settings_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = "Launcher settings",
+                    tint = palette.textMuted.copy(alpha = 0.52f),
+                    modifier = Modifier.size(if (condensedThumbDock) 12.dp else 13.dp)
+                )
+            }
+
+            if (dockSide == DockSide.LEFT) {
+                Box(
+                    modifier = Modifier
+                        .size(subtleBtnSize)
+                        .neuPressed(
+                            palette = palette,
+                            cornerRadius = subtleBtnRadius,
+                            ecoMode = ecoMode,
+                            accentBorder = palette.borderSubtle.copy(alpha = 0.25f)
+                        )
+                        .clickable(onClick = onOpen5gOnlyShortcut)
+                        .testTag("dock_5g_only_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "5G",
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (condensedThumbDock) 8.sp else 8.5.sp,
+                            lineHeight = 9.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        color = palette.textMuted.copy(alpha = 0.62f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
     }
 }
@@ -1422,6 +1360,58 @@ private fun DockSearchButton(
             contentDescription = "Search installed apps and files",
             tint = if (isActive) palette.primary else palette.textPrimary,
             modifier = Modifier.size(if (condensed) 18.dp else 20.dp)
+        )
+    }
+}
+
+/**
+ * Built-In File Explorer Dock Button positioned directly below Search.
+ * Opens the integrated File Explorer so users can browse SAF & MediaStore folders and feed files reliably into search.
+ */
+@Composable
+private fun DockFilesButton(
+    condensed: Boolean,
+    dockShapeStyle: DockShapeStyle,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalNeuPalette.current
+    val ecoMode = LocalBatteryEcoMode.current
+    val isCircular = dockShapeStyle == DockShapeStyle.CIRCULAR_PILL
+    val btnSize = if (condensed) 38.dp else 42.dp
+    val cornerRadius = if (isCircular) btnSize / 2f else 6.dp
+
+    val buttonMod = if (isActive) {
+        Modifier.neuPressed(
+            palette = palette,
+            cornerRadius = cornerRadius,
+            ecoMode = ecoMode,
+            accentBorder = palette.primary
+        )
+    } else {
+        Modifier.neuRaised(
+            palette = palette,
+            cornerRadius = cornerRadius,
+            elevation = 3.dp,
+            ecoMode = ecoMode,
+            accentBorder = palette.borderSubtle.copy(alpha = 0.55f)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(btnSize)
+            .minimumInteractiveComponentSize()
+            .then(buttonMod)
+            .clickable(onClick = onClick)
+            .testTag("dock_file_explorer_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.FolderOpen,
+            contentDescription = "Open built-in File Explorer",
+            tint = if (isActive) palette.primary else palette.textSecondary,
+            modifier = Modifier.size(if (condensed) 17.dp else 18.dp)
         )
     }
 }
@@ -3010,21 +3000,30 @@ internal fun TopDebossedStatusBarStrip(
         }
 
         // 2. Passive Battery Indicator (Zero-Drain BroadcastReceiver Tracking)
+        // Theme-matched level color + centered tabular percentage alignment
+        val batteryLevelColor = when {
+            batteryTelemetry.charging -> palette.batteryChargingColor
+            batteryTelemetry.percentage >= 50 -> palette.batteryHighColor
+            batteryTelemetry.percentage >= 21 -> palette.batteryMediumColor
+            else -> palette.batteryLowColor
+        }
+        val pillBorderAlpha = if (batteryTelemetry.charging || batteryTelemetry.percentage <= 20) 0.72f else 0.42f
+
         Row(
             modifier = Modifier
-                .height(24.dp)
+                .height(26.dp)
                 .neuPressed(
                     palette = palette,
                     cornerRadius = wellRadius,
                     ecoMode = ecoMode,
-                    accentBorder = if (batteryTelemetry.charging) palette.primary.copy(alpha = 0.6f) else null
+                    accentBorder = batteryLevelColor.copy(alpha = pillBorderAlpha)
                 )
-                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .padding(horizontal = 8.dp)
                 .testTag("passive_battery_indicator"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            // Custom debossed Canvas battery cell gauge
+            // Custom debossed Canvas battery cell gauge with theme-matched level color
             Canvas(
                 modifier = Modifier.size(width = 18.dp, height = 10.dp)
             ) {
@@ -3035,14 +3034,14 @@ internal fun TopDebossedStatusBarStrip(
                 val strokeW = 1.1.dp.toPx()
 
                 drawRoundRect(
-                    color = palette.textMuted.copy(alpha = 0.78f),
+                    color = batteryLevelColor.copy(alpha = 0.82f),
                     topLeft = Offset.Zero,
                     size = Size(bodyW, bodyH),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
                     style = Stroke(width = strokeW)
                 )
                 drawRoundRect(
-                    color = palette.textMuted.copy(alpha = 0.78f),
+                    color = batteryLevelColor.copy(alpha = 0.82f),
                     topLeft = Offset(bodyW + 0.5.dp.toPx(), (bodyH - capH) / 2f),
                     size = Size(capW, capH),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
@@ -3051,25 +3050,36 @@ internal fun TopDebossedStatusBarStrip(
                 val inset = 2.dp.toPx()
                 val fillFraction = (batteryTelemetry.percentage.coerceIn(0, 100) / 100f)
                 val fillW = ((bodyW - inset * 2f) * fillFraction).coerceAtLeast(1.dp.toPx())
-                val fillColor = if (batteryTelemetry.charging) palette.primary else palette.textMuted
                 drawRoundRect(
-                    color = fillColor,
+                    color = batteryLevelColor,
                     topLeft = Offset(inset, inset),
                     size = Size(fillW, (bodyH - inset * 2f).coerceAtLeast(1f)),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
             }
 
+            if (batteryTelemetry.charging) {
+                Icon(
+                    imageVector = Icons.Outlined.Bolt,
+                    contentDescription = "Charging",
+                    tint = batteryLevelColor,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+
             Text(
-                text = if (batteryTelemetry.charging) {
-                    "⚡${batteryTelemetry.percentage}%"
-                } else {
-                    "${batteryTelemetry.percentage}%"
-                },
-                fontFamily = JetBrainsMonoFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 9.5.sp,
-                color = if (batteryTelemetry.charging) palette.primary else palette.textMuted
+                text = "${batteryTelemetry.percentage}%",
+                style = TextStyle(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    lineHeight = 10.sp,
+                    fontFeatureSettings = "tnum",
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                ),
+                color = batteryLevelColor,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

@@ -178,6 +178,10 @@ data class NeuPalette(
     val hardColor: Color,
     val goodColor: Color,
     val easyColor: Color,
+    val batteryHighColor: Color,
+    val batteryMediumColor: Color,
+    val batteryLowColor: Color,
+    val batteryChargingColor: Color,
     val iconFilterDark: Color,
     val iconFilterLight: Color,
     val isDark: Boolean
@@ -262,6 +266,28 @@ fun buildCustomNeuPalette(custom: CustomThemeColors): NeuPalette {
     val goodColor = pri
     val easyColor = tertiary
 
+    // Theme-harmonized battery indicator colors (muted semantic hues blended into the active theme palette)
+    val batteryHighColor = if (isDark) {
+        blendColors(pri, Color(0xFF6BBF8A), 0.55f)
+    } else {
+        blendColors(pri, Color(0xFF2F7D4E), 0.62f)
+    }
+    val batteryMediumColor = if (isDark) {
+        blendColors(sec, Color(0xFFD9A44B), 0.60f)
+    } else {
+        blendColors(sec, Color(0xFFA86F1B), 0.64f)
+    }
+    val batteryLowColor = if (isDark) {
+        blendColors(againColor, Color(0xFFD95B52), 0.62f)
+    } else {
+        blendColors(againColor, Color(0xFFB53B33), 0.66f)
+    }
+    val batteryChargingColor = if (isDark) {
+        blendColors(pri, Color(0xFF6CC4B2), 0.58f)
+    } else {
+        blendColors(pri, Color(0xFF287D6D), 0.62f)
+    }
+
     // App Icon Duotone Filter colors strictly derived from the user's selected theme colors
     val iconFilterDark = if (isDark) {
         blendColors(surfaceRecessed, pri, 0.25f)
@@ -293,6 +319,10 @@ fun buildCustomNeuPalette(custom: CustomThemeColors): NeuPalette {
         hardColor = hardColor,
         goodColor = goodColor,
         easyColor = easyColor,
+        batteryHighColor = batteryHighColor,
+        batteryMediumColor = batteryMediumColor,
+        batteryLowColor = batteryLowColor,
+        batteryChargingColor = batteryChargingColor,
         iconFilterDark = iconFilterDark,
         iconFilterLight = iconFilterLight,
         isDark = isDark
